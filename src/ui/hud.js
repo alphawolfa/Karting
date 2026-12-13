@@ -94,38 +94,14 @@
     };
   }
 
-  /** 赛道选择入口按钮（左上角，帧率下方），绘制与命中判定共用 */
-  function trackButtonRect(info, config) {
+  /** 操作说明入口按钮（左上角最左，帧率下方），绘制与命中判定共用 */
+  function helpButtonRect(info, config) {
     var m = topButtonMetrics(info, config);
     return {
       x: m.margin,
       y: m.margin + m.offset,
       w: m.width,
       h: Math.round(22 * m.scale)
-    };
-  }
-
-  /** 暂停入口按钮（紧挨赛道按钮右侧），绘制与命中判定共用 */
-  function pauseButtonRect(info, config) {
-    var m = topButtonMetrics(info, config);
-    var track = trackButtonRect(info, config);
-    return {
-      x: track.x + track.w + m.gap,
-      y: track.y,
-      w: m.width,
-      h: track.h
-    };
-  }
-
-  /** 操作说明入口按钮（紧挨暂停按钮右侧），绘制与命中判定共用 */
-  function helpButtonRect(info, config) {
-    var m = topButtonMetrics(info, config);
-    var pause = pauseButtonRect(info, config);
-    return {
-      x: pause.x + pause.w + m.gap,
-      y: pause.y,
-      w: m.width,
-      h: pause.h
     };
   }
 
@@ -138,6 +114,30 @@
       y: help.y,
       w: m.width,
       h: help.h
+    };
+  }
+
+  /** 赛道选择入口按钮（紧挨设置按钮右侧），绘制与命中判定共用 */
+  function trackButtonRect(info, config) {
+    var m = topButtonMetrics(info, config);
+    var settings = settingsButtonRect(info, config);
+    return {
+      x: settings.x + settings.w + m.gap,
+      y: settings.y,
+      w: m.width,
+      h: settings.h
+    };
+  }
+
+  /** 暂停入口按钮（左上按钮组最右），绘制与命中判定共用 */
+  function pauseButtonRect(info, config) {
+    var m = topButtonMetrics(info, config);
+    var track = trackButtonRect(info, config);
+    return {
+      x: track.x + track.w + m.gap,
+      y: track.y,
+      w: m.width,
+      h: track.h
     };
   }
 
@@ -422,28 +422,6 @@
         ctx.fillText(fpsText, margin + padX * 0.8, margin + fpsH * 0.5 + 0.5);
       }
 
-      /* ---- 左上：赛道选择入口 ---- */
-      var trackBtn = trackButtonRect(info, config);
-      roundRect(ctx, trackBtn.x, trackBtn.y, trackBtn.w, trackBtn.h, trackBtn.h * 0.5);
-      ctx.fillStyle = 'rgba(6,14,11,0.55)';
-      ctx.fill();
-      ctx.fillStyle = 'rgba(233,245,238,0.72)';
-      ctx.font = '600 ' + Math.round(11 * scale) + 'px ' + FONT;
-      ctx.textAlign = 'center';
-      ctx.fillText('赛道', trackBtn.x + trackBtn.w * 0.5,
-        trackBtn.y + trackBtn.h * 0.5 + 0.5);
-
-      /* ---- 左上：暂停入口 ---- */
-      var pauseBtn = pauseButtonRect(info, config);
-      roundRect(ctx, pauseBtn.x, pauseBtn.y, pauseBtn.w, pauseBtn.h, pauseBtn.h * 0.5);
-      ctx.fillStyle = 'rgba(6,14,11,0.55)';
-      ctx.fill();
-      ctx.fillStyle = 'rgba(233,245,238,0.72)';
-      ctx.font = '600 ' + Math.round(11 * scale) + 'px ' + FONT;
-      ctx.textAlign = 'center';
-      ctx.fillText('暂停', pauseBtn.x + pauseBtn.w * 0.5,
-        pauseBtn.y + pauseBtn.h * 0.5 + 0.5);
-
       /* ---- 左上：操作说明入口 ---- */
       var helpBtn = helpButtonRect(info, config);
       roundRect(ctx, helpBtn.x, helpBtn.y, helpBtn.w, helpBtn.h, helpBtn.h * 0.5);
@@ -466,6 +444,28 @@
       ctx.textAlign = 'center';
       ctx.fillText('设置', settingsBtn.x + settingsBtn.w * 0.5,
         settingsBtn.y + settingsBtn.h * 0.5 + 0.5);
+
+      /* ---- 左上：赛道选择入口 ---- */
+      var trackBtn = trackButtonRect(info, config);
+      roundRect(ctx, trackBtn.x, trackBtn.y, trackBtn.w, trackBtn.h, trackBtn.h * 0.5);
+      ctx.fillStyle = 'rgba(6,14,11,0.55)';
+      ctx.fill();
+      ctx.fillStyle = 'rgba(233,245,238,0.72)';
+      ctx.font = '600 ' + Math.round(11 * scale) + 'px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('赛道', trackBtn.x + trackBtn.w * 0.5,
+        trackBtn.y + trackBtn.h * 0.5 + 0.5);
+
+      /* ---- 左上：暂停入口 ---- */
+      var pauseBtn = pauseButtonRect(info, config);
+      roundRect(ctx, pauseBtn.x, pauseBtn.y, pauseBtn.w, pauseBtn.h, pauseBtn.h * 0.5);
+      ctx.fillStyle = 'rgba(6,14,11,0.55)';
+      ctx.fill();
+      ctx.fillStyle = 'rgba(233,245,238,0.72)';
+      ctx.font = '600 ' + Math.round(11 * scale) + 'px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('暂停', pauseBtn.x + pauseBtn.w * 0.5,
+        pauseBtn.y + pauseBtn.h * 0.5 + 0.5);
 
       /* ---- 最后一圈横幅 ---- */
       if (scene.lastLapFlash > 0) {

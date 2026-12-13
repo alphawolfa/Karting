@@ -660,7 +660,7 @@
       return;
     }
 
-    // 「准备」阶段：点左上角「赛道 / 操作 / 设置」先打开对应入口，不直接发车；
+    // 「准备」阶段：点左上角「操作 / 设置 / 赛道」先打开对应入口，不直接发车；
     // 点其它位置（含暂停按钮）才解锁音频并开始倒计时
     if (this.waitingStart) {
       if (Kart.HUD.hitRect(Kart.HUD.settingsButtonRect(info, this.config), x, y)) {

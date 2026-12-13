@@ -17,7 +17,7 @@
     id: 'breeze-loop',
     name: '清风环道',
     laps: 2,
-    roadWidth: 13,
+    roadWidth: 19,
     theme: 'meadow',
     points: [
       [150, 44], [230, 34], [282, 60], [300, 112], [282, 164],

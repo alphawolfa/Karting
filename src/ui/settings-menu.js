@@ -40,7 +40,7 @@
       { key: 'infiniteNitro', name: '无限氮气', desc: '氮气不消耗，按住即可持续加速' }
     ],
     access: [
-      { key: 'leftHanded', name: '左手布局', desc: '转向 / 氮气 / 倒车按钮左右镜像' },
+      { key: 'leftHanded', name: '左手布局', desc: '转向 / 氮气 / 倒车 / 道具按钮左右镜像' },
       { key: 'haptics', name: '振动反馈', desc: '碰撞 / 导弹 / 过圈时短振（支持设备）' },
       { key: 'reducedMotion', name: '减少动态效果', desc: '关闭震屏、慢动作与出界暗角' }
     ]
@@ -132,11 +132,12 @@
           trackW: trackW,
           trackY: row.y + row.h * 0.68,
           percentY: row.y + row.h * 0.28,
+          // 命中区覆盖整行高度：矮屏上可视滑杆只有十几像素，整行命中更好拖
           hit: {
             x: trackX - Math.round(10 * scale),
-            y: row.y + row.h * 0.34,
+            y: row.y,
             w: trackW + Math.round(20 * scale),
-            h: row.h * 0.56
+            h: row.h
           }
         };
       }
@@ -276,22 +277,26 @@
       ctx.stroke();
 
       // 行：左侧名称 + 说明，右侧开关 / 档位 / 滑杆
-      // 矮屏上行高会被压缩：字号与基线按实际行高收拢，避免名称与说明叠字
-      var nameFont = '600 ' + Math.round(Math.min(13 * scale, l.rowH * 0.40)) +
-        'px ' + FONT;
-      var descFont = '500 ' + Math.round(Math.min(10 * scale, l.rowH * 0.28)) +
-        'px ' + FONT;
+      // 矮屏优先隐藏副说明，而不是把字号压到看不清；名称字号保底 11px
+      var showDesc = l.rowH >= Math.round(30 * scale);
+      var nameFont = '600 ' + Math.round(Math.min(13 * scale,
+        Math.max(11 * scale, l.rowH * 0.40))) + 'px ' + FONT;
+      var descFont = '500 ' + Math.round(Math.max(9,
+        Math.min(10 * scale, l.rowH * 0.28))) + 'px ' + FONT;
       for (var i = 0; i < l.rows.length; i++) {
         var row = l.rows[i];
 
         ctx.textAlign = 'left';
         ctx.fillStyle = '#e9f5ee';
         ctx.font = nameFont;
-        ctx.fillText(row.name, row.x, row.y + row.h * 0.35);
+        ctx.fillText(row.name, row.x,
+          row.y + row.h * (showDesc ? 0.35 : 0.5));
 
-        ctx.fillStyle = 'rgba(233,245,238,0.45)';
-        ctx.font = descFont;
-        ctx.fillText(row.desc, row.x, row.y + row.h * 0.72);
+        if (showDesc) {
+          ctx.fillStyle = 'rgba(233,245,238,0.58)';
+          ctx.font = descFont;
+          ctx.fillText(row.desc, row.x, row.y + row.h * 0.72);
+        }
 
         if (row.segments) {
           for (var s = 0; s < row.segments.length; s++) {
@@ -327,8 +332,8 @@
       }
 
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(233,245,238,0.42)';
-      ctx.font = '500 ' + Math.round(10 * scale) + 'px ' + FONT;
+      ctx.fillStyle = 'rgba(233,245,238,0.58)';
+      ctx.font = '500 ' + Math.round(11 * scale) + 'px ' + FONT;
       ctx.fillText('点击开关 / 档位 / 滑杆 · 点击空白处关闭',
         info.width * 0.5, l.hintY);
 
@@ -366,8 +371,9 @@
         if (row.segments) {
           for (var s = 0; s < row.segments.length; s++) {
             var seg = row.segments[s];
+            // 档位按钮视觉只有 22px 高，命中区扩到整行，矮屏上更好点
             if (x >= seg.x && x <= seg.x + seg.w &&
-              y >= seg.y && y <= seg.y + seg.h) {
+              y >= row.y && y <= row.y + row.h) {
               return { key: row.key, value: seg.value };
             }
           }

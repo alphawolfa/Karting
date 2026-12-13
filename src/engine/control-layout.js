@@ -5,6 +5,7 @@
  *
  * 布局：左下 / 右下 两个转向键（命中区域其实是整半屏，按钮只是视觉提示）
  *       漂移键在底部中央、速度表上方，左右拇指都够得到
+ *       道具键在漂移键右侧，不再叠在屏幕中央，避免遮挡玩家车辆
  */
 (function (root) {
   'use strict';
@@ -65,19 +66,21 @@
         r: nitroRadius
       };
 
-      // 道具键：漂移键正上方，双手都够得到；未持有道具时显示为灰色
+      // 道具键：放在漂移键右侧，不再占用屏幕中心（中心是玩家车所在位置）；
+      // 与漂移键保持一个明确间隙，避免两个按钮的命中区互相挤占
       var item = {
-        x: width * 0.5,
-        y: drift.y - driftRadius - itemRadius - itemCfg.gap,
+        x: drift.x + driftRadius + itemRadius + itemCfg.gap,
+        y: drift.y,
         r: itemRadius
       };
 
-      // 左手布局：镜像左右两侧的按钮，漂移 / 道具居中不动
+      // 左手布局：镜像左右两侧的按钮；道具键跟着漂移键换到左侧
       if (leftHanded) {
         left.x = width - left.x;
         right.x = width - right.x;
         reverse.x = width - reverse.x;
         nitro.x = width - nitro.x;
+        item.x = width - item.x;
       }
 
       return {

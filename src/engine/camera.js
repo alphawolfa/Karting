@@ -24,7 +24,7 @@
     // 屏幕震动（trauma 累积模型）：场景负责 addShake / updateShake
     this.trauma = 0;        // 0~1，震感强度
     this.shakeMaxOffset = 0; // 最大屏幕偏移（CSS px），由场景从 config 注入
-    this._shakePhase = 0;
+    this._shakeTime = 0;    // 震动相位时间（秒）：按时间推进，避免震动频率随帧率变化
 
     this._visible = { x: 0, y: 0, w: 0, h: 0 };
     this._render = { x: 0, y: 0, zoom: 1 };
@@ -70,6 +70,7 @@
 
   /** 每固定步长衰减一次，让震动自然收敛 */
   Camera.prototype.updateShake = function (dt, decay) {
+    this._shakeTime += dt;
     if (this.trauma > 0) {
       this.trauma = Math.max(0, this.trauma - decay * dt);
     }
@@ -82,10 +83,10 @@
     if (this.trauma <= 0 || this.shakeMaxOffset <= 0) return out;
 
     var amp = this.shakeMaxOffset * this.trauma * this.trauma;
-    this._shakePhase += 1;
-    var p = this._shakePhase;
-    out.x = (Math.sin(p * 2.9) * 0.65 + Math.sin(p * 6.7) * 0.35) * amp;
-    out.y = (Math.cos(p * 3.7) * 0.65 + Math.sin(p * 5.3) * 0.35) * amp;
+    // 频率按真实时间取值（约 4~7Hz），与帧率解耦：高刷屏上不会抖成高频闪烁
+    var t = this._shakeTime;
+    out.x = (Math.sin(t * 26 + 1.7) * 0.65 + Math.sin(t * 43) * 0.35) * amp;
+    out.y = (Math.cos(t * 31) * 0.65 + Math.sin(t * 47 + 1.1) * 0.35) * amp;
     return out;
   };
 

@@ -202,10 +202,25 @@
     var roadWidth = def.roadWidth || 10;
     var half = roadWidth * 0.5;
 
+    // 赛道整体长度缩放：控制点围绕形心等比放大
+    // （闭合曲线等比缩放时周长按同比例变化，所以 lengthScale = 1.5 即单圈长度 +50%）
+    var scale = cfg.lengthScale > 0 ? cfg.lengthScale : 1;
+    var centerX = 0;
+    var centerY = 0;
+    for (var q = 0; q < control.length; q++) {
+      centerX += control[q][0];
+      centerY += control[q][1];
+    }
+    centerX /= control.length;
+    centerY /= control.length;
+
     // 数据格式统一为 [x, y] 数组，几何内部统一用 {x, y}
     var normalized = new Array(control.length);
     for (var c = 0; c < control.length; c++) {
-      normalized[c] = { x: control[c][0], y: control[c][1] };
+      normalized[c] = {
+        x: centerX + (control[c][0] - centerX) * scale,
+        y: centerY + (control[c][1] - centerY) * scale
+      };
     }
 
     var dense = densifyClosed(normalized, SUBDIV);

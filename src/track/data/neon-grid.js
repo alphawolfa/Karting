@@ -14,7 +14,7 @@
     id: 'neon-grid',
     name: '霓虹街区',
     laps: 3,
-    roadWidth: 10,
+    roadWidth: 16,
     theme: 'neon',
     points: [
       [40, 46], [110, 30], [150, 62], [196, 34], [250, 58],

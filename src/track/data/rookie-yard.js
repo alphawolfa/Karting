@@ -17,7 +17,7 @@
     id: 'rookie-yard',
     name: '新手训练场',
     laps: 2,
-    roadWidth: 14,
+    roadWidth: 20,
     theme: 'yard',
     points: [
       [150, 34], [240, 30], [285, 52], [302, 100], [292, 150],

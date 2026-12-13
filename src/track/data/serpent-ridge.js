@@ -17,7 +17,7 @@
     id: 'serpent-ridge',
     name: '蛇脊山道',
     laps: 3,
-    roadWidth: 9,
+    roadWidth: 15,
     theme: 'ridge',
     points: [
       [165, 228], [240, 228], [288, 218], [314, 190], [322, 155],

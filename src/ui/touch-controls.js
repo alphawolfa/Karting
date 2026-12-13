@@ -2,7 +2,7 @@
  * ui/touch-controls.js — 移动端虚拟按键（屏幕空间）
  * ---------------------------------------------------------------------------
  * 几何来自 engine/control-layout.js，与输入命中判定共用同一份数据。
- * 布局：左转向 / 右转向 / 漂移（底部中央）/ 倒车（左上）/ 氮气（右上）/ 道具（漂移上方）
+ * 布局：左转向 / 右转向 / 漂移（底部中央）/ 倒车（左上）/ 氮气（右上）/ 道具（漂移右侧）
  */
 (function (root) {
   'use strict';
@@ -150,7 +150,7 @@
         layout.nitro.r, input.nitro, '氮气', nitroAccent, !nitroReady);
 
       // 道具键：拾取后显示道具名与配色，空手时淡化；右上角角标显示持有数量
-      // 倒计时期间没有道具可拾取，且按钮会遮挡倒计时提示文字，先隐藏
+      // 倒计时期间没有道具可拾取，先隐藏；比赛开始后出现在漂移键右侧
       var countingDown = !!(scene.race && scene.race.isCountdown());
       if (!countingDown && scene.settings.items !== false && scene.mode !== 'time') {
         var held = player ? player.item : null;

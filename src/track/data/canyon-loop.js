@@ -14,7 +14,7 @@
     id: 'canyon-loop',
     name: '峡谷回环',
     laps: 2,
-    roadWidth: 12,
+    roadWidth: 18,
     theme: 'canyon',
     points: [
       [50, 90], [76, 40], [140, 30], [172, 56], [204, 32], [250, 44],

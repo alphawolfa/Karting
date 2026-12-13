@@ -141,17 +141,43 @@
     };
   }
 
+  /**
+   * 顶部入口的实际命中区：视觉高度只有 22px，上下各扩 11px，
+   * 达到约 44px 的触控推荐高度；横向保持原宽，避免相邻按钮命中区互相覆盖。
+   */
+  function topHitRect(rect, info) {
+    var pad = Math.round(11 * Kart.Draw.uiScale(info));
+    return {
+      x: rect.x,
+      y: rect.y - pad,
+      w: rect.w,
+      h: rect.h + pad * 2
+    };
+  }
+
+  /** 顶部入口命中判定：which = help | settings | track | pause */
+  function topButtonHit(which, info, config, x, y) {
+    var rect;
+    if (which === 'help') rect = helpButtonRect(info, config);
+    else if (which === 'settings') rect = settingsButtonRect(info, config);
+    else if (which === 'track') rect = trackButtonRect(info, config);
+    else rect = pauseButtonRect(info, config);
+    return hit(topHitRect(rect, info), x, y);
+  }
+
   /** 操作说明内容：[操作, 手机 / 桌面按键] */
   var HELP_ROWS = [
     ['转向', '屏幕左/右半区　·　← → 或 A D'],
-    ['漂移', '按住底部「漂移」　·　↓（越久火花越强）'],
+    ['自动油门', '无需按住加速键 · 车辆持续给油'],
+    ['漂移', '按住底部「漂移」　·　↓（越久越强，松手加速）'],
     ['起步加速', '倒计时最后 1 秒按住漂移键'],
     ['氮气', '按住右下「氮气」　·　空格 / W / ↑'],
-    ['倒车', '按住左下「倒车」　·　S'],
+    ['倒车', '按住左下「倒车」　·　S（可减速 / 掉头）'],
     ['道具', '拾取后点「道具」　·　E（最多存 2 个）'],
     ['暂停', '左上「暂停」　·　Esc / P'],
     ['重开', '暂停菜单「重来」　·　R（随时重开）'],
     ['换赛道', '左上「赛道」　·　面板内方向键选择、Enter 开赛'],
+    ['车库', '赛道面板「车库」　·　暂停菜单「车库」'],
     ['设置', '音效 / 音量 / 难度 / 辅助选项']
   ];
 
@@ -200,7 +226,7 @@
     };
   }
 
-  /** 暂停菜单几何：标题卡片 + 2×2 按钮 + 整行成就入口（绘制与命中判定共用） */
+  /** 暂停菜单几何：标题卡片 + 2×2 按钮 + 成就 / 车库入口（绘制与命中判定共用） */
   function pauseLayout(info) {
     var scale = Kart.Draw.uiScale(info);
     var inset = Math.round(18 * scale);
@@ -246,7 +272,13 @@
       achievements: {
         x: x + inset,
         y: rowY + (btnH + gap) * 2,
-        w: cardW - inset * 2,
+        w: btnW,
+        h: btnH
+      },
+      garage: {
+        x: x + inset + btnW + gap,
+        y: rowY + (btnH + gap) * 2,
+        w: btnW,
         h: btnH
       }
     };
@@ -296,8 +328,15 @@
     };
   }
 
-  function hit(rect, x, y) {
-    return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+  function hit(rect, x, y, pad) {
+    var p = pad || 0;
+    return x >= rect.x - p && x <= rect.x + rect.w + p &&
+      y >= rect.y - p && y <= rect.y + rect.h + p;
+  }
+
+  /** 面板按钮命中：在视觉矩形外扩 4px，32~34px 高的按钮也能更好点中 */
+  function hitButton(rect, info, x, y) {
+    return hit(rect, x, y, Math.round(4 * Kart.Draw.uiScale(info)));
   }
 
   function drawButton(ctx, rect, label, primary, scale) {
@@ -667,7 +706,7 @@
 
       if (race.state === 'countdown') {
         // 按触控按钮的实际位置收拢文字：手机横屏高度较矮时，
-        // 固定比例坐标会压到漂移键 / 道具键上
+        // 固定比例坐标会压到漂移键上
         var controlLayout = Kart.ControlLayout.compute(
           scene.config, width, height,
           !!(scene.settings && scene.settings.leftHanded)
@@ -685,9 +724,9 @@
           (scene.mode === 'time' ? '计时赛' : '竞速赛') + '  ·  ' +
           race.totalLaps + ' 圈', cx, modeY);
 
-        ctx.globalAlpha = 0.48;
+        ctx.globalAlpha = 0.62;
         ctx.font = '500 ' + subSize + 'px ' + FONT;
-        ctx.fillText('左右两侧转向 · 中间漂移 / 道具 · 上排倒车/氮气', cx, hintY);
+        ctx.fillText('左右转向 · 底部漂移 / 道具 · 两侧倒车 / 氮气', cx, hintY);
 
         // 首次进入：提示先给一次手势，解锁音频后倒计时才会完整发声
         if (waiting) {
@@ -805,7 +844,7 @@
       ctx.fillText('已暂停', width * 0.5, l.y + Math.round(26 * scale));
 
       ctx.font = '500 ' + Math.round(10 * scale) + 'px ' + FONT;
-      ctx.fillStyle = 'rgba(233,245,238,0.45)';
+      ctx.fillStyle = 'rgba(233,245,238,0.55)';
       ctx.fillText('Esc / P 继续 · 当前模式：' +
         (scene.mode === 'time' ? '计时赛' : '竞速赛'),
       width * 0.5, l.y + Math.round(50 * scale));
@@ -815,6 +854,7 @@
       drawButton(ctx, l.tracks, '换赛道', false, scale);
       drawButton(ctx, l.settings, '设置', false, scale);
       drawButton(ctx, l.achievements, '成就与统计', false, scale);
+      drawButton(ctx, l.garage, '车库', false, scale);
       ctx.restore();
     },
 
@@ -855,7 +895,7 @@
       ctx.textAlign = 'left';
       for (var i = 0; i < HELP_ROWS.length; i++) {
         var rowY = l.firstRowY + i * l.rowH;
-        ctx.fillStyle = 'rgba(233,245,238,0.45)';
+        ctx.fillStyle = 'rgba(233,245,238,0.55)';
         ctx.font = labelFont;
         ctx.fillText(HELP_ROWS[i][0], l.x + l.inset, rowY);
         ctx.fillStyle = '#e9f5ee';
@@ -864,11 +904,11 @@
       }
 
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(233,245,238,0.42)';
-      ctx.font = '500 ' + Math.round(10 * scale) + 'px ' + FONT;
+      ctx.fillStyle = 'rgba(233,245,238,0.6)';
+      ctx.font = '500 ' + Math.round(11 * scale) + 'px ' + FONT;
       var hint = '点击任意处关闭';
       if (scene && scene.settings && scene.settings.leftHanded) {
-        hint = '左手布局：转向已镜像 · 点击任意处关闭';
+        hint = '左手布局：按钮已镜像 · 点击任意处关闭';
       }
       ctx.fillText(hint, info.width * 0.5, l.hintY);
 
@@ -1151,7 +1191,9 @@
   HUD.helpLayout = helpLayout;
   HUD.helpButtonRect = helpButtonRect;
   HUD.settingsButtonRect = settingsButtonRect;
+  HUD.topButtonHit = topButtonHit;
   HUD.resultsLayout = resultsLayout;
   HUD.hitRect = hit;
+  HUD.hitButtonRect = hitButton;
   Kart.HUD = HUD;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

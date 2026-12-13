@@ -17,7 +17,7 @@
     id: 'lava-abyss',
     name: '熔岩深渊',
     laps: 3,
-    roadWidth: 8.5,
+    roadWidth: 14.5,
     theme: 'lava',
     points: [
       [156, 245], [192, 245], [228, 245], [278, 234], [306, 206], [320, 176],

@@ -52,6 +52,7 @@
 
     this.offTrack = false;
     this.offTrackTime = 0;      // 连续出界时长（秒）
+    this.justRespawned = false; // 本步是否刚复位（场景用来瞬移镜头，避免长距离扫镜）
     this.invincibleTime = 0;    // 复位后的无敌剩余时间（秒）
     this.trackS = 0;            // 当前沿赛道弧长（米），计圈/排名复用，避免重复查询
     this.laneOffset = 0;        // 当前横向位置（米，左正右负）
@@ -100,6 +101,7 @@
     this.speed = 0;
     this.offTrack = false;
     this.offTrackTime = 0;
+    this.justRespawned = false;
     this.invincibleTime = 0;
     this.trackS = 0;
     this.laneOffset = 0;
@@ -333,6 +335,7 @@
     this.angularVelocity = 0;
     this.offTrack = false;
     this.offTrackTime = 0;
+    this.justRespawned = true;
     this.invincibleTime = off.resetInvincible;
     this.trackS = nearest.s;
     this.laneOffset = 0;

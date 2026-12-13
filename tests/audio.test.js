@@ -444,14 +444,22 @@ describe('H5AudioEngine 合成', function () {
     });
 
     assert.ok(engine._engine);
-    assert.equal(ctx.created.oscillators.length, 2, '双振荡器引擎声');
-    assert.equal(ctx.created.sources.length, 3, '胎噪 / 氮气 / 出界三路噪声');
+    assert.equal(ctx.created.oscillators.length, 4,
+      '三层振荡 + 点火脉冲 LFO');
+    assert.equal(ctx.created.sources.length, 4,
+      '排气 / 胎噪 / 氮气 / 出界四路噪声');
+    assert.equal(ctx.created.shapers.length, 1, '软削波失真节点');
 
     var e = engine._engine;
-    assert.equal(e.o1.frequency.value, 46 + 0.5 * 150 + 16);
-    assert.equal(e.o2.frequency.value, (46 + 0.5 * 150 + 16) * 2.01);
-    assert.equal(e.filter.frequency.value, 420 + 0.5 * 2100);
-    assert.ok(Math.abs(e.base.gain.value - (0.055 + 0.5 * 0.075)) < 1e-9);
+    var freq = 55 + 0.5 * 175 + 14;
+    assert.equal(e.o1.frequency.value, freq);
+    assert.equal(e.o2.frequency.value, freq);
+    assert.equal(e.o3.frequency.value, freq * 2);
+    assert.equal(e.lfo.frequency.value, freq, '点火脉冲跟随转速');
+    assert.equal(e.filter.frequency.value, 500 + 0.5 * 2600 + 250);
+    assert.ok(Math.abs(e.base.gain.value - (0.045 + 0.5 * 0.085)) < 1e-9);
+    assert.ok(Math.abs(e.exhaust.gain.gain.value -
+      (0.02 + 0.5 * 0.055)) < 1e-9, '排气嘶吼随转速增大');
     // 关键回归点：drift / nitro / off 是 { gain: GainNode }，
     // 增益参数在 gain.gain，而不是节点本身
     assert.ok(Math.abs(e.drift.gain.gain.value - 0.4 * 0.12) < 1e-9);
@@ -470,6 +478,7 @@ describe('H5AudioEngine 合成', function () {
 
     engine.engine({ on: false, speed: 0, drift: 0 });
     assert.equal(e.base.gain.value, 0.0001);
+    assert.equal(e.exhaust.gain.gain.value, 0.0001);
     assert.equal(e.drift.gain.gain.value, 0.0001);
     assert.equal(e.nitro.gain.gain.value, 0.0001);
     assert.equal(e.off.gain.gain.value, 0.0001);
@@ -485,7 +494,7 @@ describe('H5AudioEngine 合成', function () {
     engine.engine({ on: true, speed: 5, drift: 5 });
 
     var e = engine._engine;
-    assert.equal(e.o1.frequency.value, 46 + 150);
+    assert.equal(e.o1.frequency.value, 55 + 175);
     assert.ok(Math.abs(e.drift.gain.gain.value - 0.12) < 1e-9);
   });
 
@@ -496,6 +505,7 @@ describe('H5AudioEngine 合成', function () {
 
     var e = engine._engine;
     assert.equal(e.base.gain.value, 0.0001);
+    assert.equal(e.exhaust.gain.gain.value, 0.0001);
     assert.equal(e.drift.gain.gain.value, 0.0001);
     assert.equal(e.nitro.gain.gain.value, 0.0001);
     assert.equal(e.off.gain.gain.value, 0.0001);

@@ -14,7 +14,7 @@
  *                       obstacle / boost / nitro / tier / ui / alert /
  *                       pickup / launch / shieldUp / itemHit / shieldBlock /
  *                       drop / nitroFill / bananaHit
- *   engine(state)       每逻辑步更新持续音：引擎 / 胎噪 / 氮气 / 出界隆隆声
+ *   engine(state)       每逻辑步更新持续音：单缸引擎 / 排气 / 胎噪 / 氮气 / 出界
  *   suspend()/resume()  切后台 / 竖屏时挂起与恢复
  *
  * 音量：config.audio 只放三段总音量（master / engine / sfx），
@@ -28,6 +28,22 @@
   function clamp01(v) {
     if (!(v > 0)) return 0;
     return v > 1 ? 1 : v;
+  }
+
+  /**
+   * 软削波曲线：tanh 饱和，峰值归一化到 ±1。
+   * 小幅信号近似线性通过，大幅信号被削平，产生单缸排气那种粗糙的爆音谐波。
+   * @param {number} drive 驱动量（越大越粗暴）
+   */
+  function makeDriveCurve(drive) {
+    var samples = 1024;
+    var curve = new Float32Array(samples);
+    var norm = Math.tanh(drive);
+    for (var i = 0; i < samples; i++) {
+      var x = (i * 2) / samples - 1;
+      curve[i] = Math.tanh(drive * x) / norm;
+    }
+    return curve;
   }
 
   /**
@@ -50,7 +66,7 @@
   };
 
   H5AudioEngine.prototype._engineVolume = function () {
-    return this.config.engineVolume == null ? 0.6 : this.config.engineVolume;
+    return this.config.engineVolume == null ? 0.4 : this.config.engineVolume;
   };
 
   H5AudioEngine.prototype._sfxVolume = function () {
@@ -426,40 +442,75 @@
   H5AudioEngine.prototype._createEngine = function () {
     var ctx = this.ctx;
 
+    // 软削波：锯齿波经 tanh 饱和，补出真实排气粗糙的爆音谐波
+    var shaper = ctx.createWaveShaper();
+    shaper.curve = makeDriveCurve(2.6);
+    shaper.oversample = '2x';
+
+    // 点火脉冲：LFO 以点火频率调制增益，形成单缸机"突突突"的震颤
+    var pulse = ctx.createGain();
+    pulse.gain.value = 0.62;              // 直流偏置（1 - 调制深度）
+    var pulseDepth = ctx.createGain();
+    pulseDepth.gain.value = 0.38;
+    var lfo = ctx.createOscillator();
+    lfo.type = 'sawtooth';
+    lfo.frequency.value = 60;
+    lfo.connect(pulseDepth);
+    pulseDepth.connect(pulse.gain);
+    lfo.start();
+
+    // 排气低通：转速越高越通透，带一点共振让声音"发吼"
     var filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 700;
-    filter.Q.value = 0.8;
+    filter.frequency.value = 900;
+    filter.Q.value = 1.1;
 
     var base = ctx.createGain();
     base.gain.value = 0.0001;
+
+    pulse.connect(shaper);
+    shaper.connect(filter);
     filter.connect(base);
     base.connect(this.engineBus);
 
+    // 三层振荡：基频锯齿 + 微失谐副本（拍频增厚）+ 高八度方波（金属颗粒）
     var o1 = ctx.createOscillator();
     o1.type = 'sawtooth';
-    o1.frequency.value = 48;
+    o1.frequency.value = 60;
     var o1Gain = ctx.createGain();
-    o1Gain.gain.value = 0.50;
+    o1Gain.gain.value = 0.36;
     o1.connect(o1Gain);
-    o1Gain.connect(filter);
+    o1Gain.connect(pulse);
     o1.start();
 
-    // 高八度方波增加机械颗粒感
     var o2 = ctx.createOscillator();
-    o2.type = 'square';
-    o2.frequency.value = 96;
+    o2.type = 'sawtooth';
+    o2.frequency.value = 60;
+    o2.detune.value = 9;
     var o2Gain = ctx.createGain();
-    o2Gain.gain.value = 0.16;
+    o2Gain.gain.value = 0.28;
     o2.connect(o2Gain);
-    o2Gain.connect(filter);
+    o2Gain.connect(pulse);
     o2.start();
+
+    var o3 = ctx.createOscillator();
+    o3.type = 'square';
+    o3.frequency.value = 120;
+    var o3Gain = ctx.createGain();
+    o3Gain.gain.value = 0.14;
+    o3.connect(o3Gain);
+    o3Gain.connect(pulse);
+    o3.start();
 
     this._engine = {
       o1: o1,
       o2: o2,
+      o3: o3,
+      lfo: lfo,
+      pulse: pulse,
       filter: filter,
       base: base,
+      exhaust: this._loopNoise('bandpass', 900, 1.2),
       drift: this._loopNoise('bandpass', 1300, 0.9),
       nitro: this._loopNoise('highpass', 2400, 0.7),
       off: this._loopNoise('lowpass', 180, 0.8)
@@ -470,6 +521,7 @@
     if (!this._engine) return;
     var e = this._engine;
     e.base.gain.setTargetAtTime(0.0001, t, 0.03);
+    e.exhaust.gain.gain.setTargetAtTime(0.0001, t, 0.03);
     e.drift.gain.gain.setTargetAtTime(0.0001, t, 0.03);
     e.nitro.gain.gain.setTargetAtTime(0.0001, t, 0.03);
     e.off.gain.gain.setTargetAtTime(0.0001, t, 0.03);
@@ -491,14 +543,23 @@
     var on = !!(state && state.on) && this.enabled;
     var speed = clamp01(state ? state.speed : 0);
     var drift = clamp01(state ? state.drift : 0);
-    var freq = 46 + speed * 150 + (state && state.boost ? 16 : 0);
+    var boost = !!(state && state.boost);
+    // 基频对应点火频率：怠速 ~55Hz，红线 ~230Hz（再经失真补出高频谐波）
+    var freq = 55 + speed * 175 + (boost ? 14 : 0);
 
     e.o1.frequency.setTargetAtTime(freq, t, 0.06);
-    e.o2.frequency.setTargetAtTime(freq * 2.01, t, 0.06);
-    e.filter.frequency.setTargetAtTime(420 + speed * 2100, t, 0.08);
+    e.o2.frequency.setTargetAtTime(freq, t, 0.06);
+    e.o3.frequency.setTargetAtTime(freq * 2, t, 0.06);
+    e.lfo.frequency.setTargetAtTime(freq, t, 0.06);
+    e.filter.frequency.setTargetAtTime(
+      500 + speed * 2600 + (boost ? 250 : 0), t, 0.08);
 
-    e.base.gain.setTargetAtTime(on ? 0.055 + speed * 0.075 : 0.0001,
+    e.base.gain.setTargetAtTime(on ? 0.045 + speed * 0.085 : 0.0001,
       t, on ? 0.08 : 0.04);
+    // 排气嘶吼：随转速变亮、变响
+    e.exhaust.filter.frequency.setTargetAtTime(700 + speed * 1500, t, 0.08);
+    e.exhaust.gain.gain.setTargetAtTime(
+      on ? 0.02 + speed * 0.055 : 0.0001, t, 0.06);
     e.drift.gain.gain.setTargetAtTime(on ? drift * 0.12 : 0.0001, t, 0.05);
     e.nitro.gain.gain.setTargetAtTime(
       on && state && state.nitro ? 0.07 : 0.0001, t, 0.05);

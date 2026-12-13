@@ -6,7 +6,7 @@
  *     id:        '唯一 id',
  *     name:      '显示名',
  *     laps:      2~3,                  // 圈数
- *     roadWidth: 11,                   // 路宽（米）
+ *     roadWidth: 17,                   // 路宽（米）
  *     points:    [[x, y], ...],        // 中心线控制点（闭合，Catmull-Rom 自动平滑）
  *     obstacles: [                     // 可选：固定障碍物
  *       { at: 0.12, lane: -2.2, type: 'tire' }
@@ -21,6 +21,7 @@
  * 加载策略：
  *   - 首条赛道数据内联在本文件，保证首屏 3 秒内可玩、无需任何请求
  *   - 其余赛道各自一个 js 文件，玩家选中时才通过 adapter.loadScript 注入
+ *   - 赛道面板打开时 preload() 预载全部未加载数据，供卡片缩略图预览
  */
 (function (root) {
   'use strict';
@@ -33,7 +34,7 @@
       id: 'sunset-ring',
       name: '黄昏环道',
       laps: 3,
-      roadWidth: 11,
+      roadWidth: 17,
       theme: 'sunset',
       // 注意：数组首点即起终点线位置，应放在直道中段，方向 = 首点指向次点
       points: [
@@ -128,12 +129,55 @@
     }
   ];
 
+  /**
+   * 选赛道面板的展示顺序：简单赛道排前两格，新玩家先跑入门图
+   * 只影响面板排版；解锁链与首屏内联赛道仍按 TRACK_LIST 顺序
+   */
+  var TRACK_MENU_ORDER = [
+    'rookie-yard',
+    'breeze-loop',
+    'sunset-ring',
+    'canyon-loop',
+    'neon-grid',
+    'cliff-hairpin',
+    'serpent-ridge',
+    'lava-abyss'
+  ];
+
+  function menuRank(id) {
+    var rank = TRACK_MENU_ORDER.indexOf(id);
+    return rank < 0 ? TRACK_MENU_ORDER.length : rank;
+  }
+
+  var MENU_LIST = TRACK_LIST.slice().sort(function (a, b) {
+    return menuRank(a.id) - menuRank(b.id);
+  });
+
   var cache = {};
+  var loading = {};       // 正在注入的数据文件：面板预览与点击开赛共用一次加载
+  var builtVersion = 0;   // 赛道几何构建版本：覆盖层据此触发重绘（如卡片缩略图）
 
   Kart.Tracks = TRACKS;
 
   Kart.TrackRegistry = {
     list: TRACK_LIST,
+
+    /** 选赛道面板的展示顺序（简单赛道在前，与解锁链顺序不同） */
+    menuList: function () {
+      return MENU_LIST;
+    },
+
+    menuIndexOf: function (id) {
+      for (var i = 0; i < MENU_LIST.length; i++) {
+        if (MENU_LIST[i].id === id) return i;
+      }
+      return -1;
+    },
+
+    /** 几何构建版本：新赛道可绘制时递增（菜单类覆盖层据此重绘） */
+    version: function () {
+      return builtVersion;
+    },
 
     getMeta: function (id) {
       for (var i = 0; i < TRACK_LIST.length; i++) {
@@ -166,11 +210,13 @@
       var def = TRACKS[id];
       if (!def) throw new Error('赛道数据未加载：' + id);
       cache[id] = Kart.Geometry.buildTrack(def, config || Kart.CONFIG);
+      builtVersion++;
       return cache[id];
     },
 
     /**
      * 按需加载并构建赛道
+     * 同一文件的并发请求合并到一次脚本注入，数据到达后统一回调
      * @param {string} id
      * @param {Object} adapter PlatformAdapter
      * @param {(err:*, track:Object)=>void} callback
@@ -191,16 +237,42 @@
         return;
       }
 
+      var queue = loading[id];
+      if (queue) {
+        queue.push(callback);
+        return;
+      }
+      queue = loading[id] = [callback];
+
       var self = this;
       adapter.loadScript(meta.file, function () {
+        delete loading[id];
         if (!TRACKS[id]) {
-          callback(new Error('赛道数据无效：' + id), null);
+          for (var i = 0; i < queue.length; i++) {
+            queue[i](new Error('赛道数据无效：' + id), null);
+          }
           return;
         }
-        callback(null, self.build(id));
+        var track = self.build(id);
+        for (var i = 0; i < queue.length; i++) queue[i](null, track);
       }, function (err) {
-        callback(err || new Error('赛道文件加载失败：' + id), null);
+        delete loading[id];
+        var error = err || new Error('赛道文件加载失败：' + id);
+        for (var i = 0; i < queue.length; i++) queue[i](error, null);
       });
+    },
+
+    /**
+     * 预载全部赛道数据（赛道面板的卡片缩略图需要几何）
+     * 只注入尚未加载的文件；失败保持静默，缩略图留空，选中该赛道时仍会正常报错
+     */
+    preload: function (adapter) {
+      if (!adapter || typeof adapter.loadScript !== 'function') return;
+      for (var i = 0; i < TRACK_LIST.length; i++) {
+        var meta = TRACK_LIST[i];
+        if (!meta.file || TRACKS[meta.id] || loading[meta.id]) continue;
+        this.load(meta.id, adapter, function () {});
+      }
     }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

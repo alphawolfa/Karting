@@ -57,7 +57,8 @@
         reducedMotion: false, // 减少动态效果：关闭震屏 / 慢动作 / 出界暗角
         leftHanded: false,    // 左手布局：所有触控按钮左右镜像
         mode: 'race',         // 比赛模式：race=竞速赛 / time=计时赛
-        difficulty: 'normal'  // AI 难度：easy / normal / hard
+        difficulty: 'easy',   // AI 难度：新档默认简单，熟悉后再调高
+        kart: 'ember'         // 当前选中的车辆（见 config.garage）
       },
       // 累计统计（成就与统计页使用）
       stats: {
@@ -144,6 +145,10 @@
         saved.settings.difficulty === 'hard') {
         data.settings.difficulty = saved.settings.difficulty;
       }
+      if (typeof saved.settings.kart === 'string' &&
+        Kart.Garage.get(saved.settings.kart)) {
+        data.settings.kart = saved.settings.kart;
+      }
     }
     if (saved.stats) {
       for (var statKey in data.stats) {
@@ -180,6 +185,12 @@
       data.stats.races = raceRaces + ttRaces;
       data.stats.wins = wins;
       data.stats.golds = golds;
+    }
+    // 车辆解锁依赖 stats，必须在统计合并完成后再校验一次；
+    // 存档里的车辆已失效 / 未解锁时回退到默认车，避免车库里显示「使用中」但开的是另一台
+    if (!Kart.Garage.isUnlocked(data, data.settings.kart)) {
+      var defaultKart = Kart.Garage.defaultKart();
+      if (defaultKart) data.settings.kart = defaultKart.id;
     }
     return data;
   };

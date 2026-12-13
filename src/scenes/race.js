@@ -31,7 +31,8 @@
       reducedMotion: false,
       leftHanded: false,
       mode: 'race',
-      difficulty: 'normal'
+      difficulty: 'easy',
+      kart: 'ember'
     };
     if (this.settings.mode !== 'time') this.settings.mode = 'race';
     if (!this.config.ai.difficulty[this.settings.difficulty]) {
@@ -42,6 +43,9 @@
     this.input = new Kart.InputController(opts.adapter, this.config, this.settings);
     this.audio = new Kart.SoundDirector(opts.adapter, this.config);
     this.camera = new Kart.Camera();
+    // 平滑后的前视偏移（世界坐标，米）：避免镜头随瞬时速度方向甩动
+    this._leadX = 0;
+    this._leadY = 0;
     this.skidMarks = new Kart.SkidMarks(this.config);
     this.particles = new Kart.Particles(this.config);
     this.player = new Kart.Vehicle({ isPlayer: true, name: '玩家' });
@@ -90,6 +94,10 @@
     this.helpOpen = false;    // 操作说明遮罩
     this.settingsOpen = false; // 设置面板
     this.achievementsOpen = false; // 成就与统计面板
+    this.garageOpen = false;  // 车库面板
+    this.garageFocus = 0;     // 车库键盘焦点
+    this.kartDef = null;      // 当前选中的车辆定义
+    this._playerConfig = this.config; // 玩家专用的 physics 视图（含车辆属性）
     this.settingsTab = 'game'; // 设置面板当前页签
     this.loadingTrackId = null;
     this.lastResult = null;   // 本场成绩记录结果（新纪录/解锁）
@@ -201,6 +209,7 @@
       this._frozenKey = null;
     }
 
+    this._applyKart();
     this.race = new Kart.RaceState({ track: this.track, config: this.config });
     this.playerRacer = this.race.addRacer(this.player, { isPlayer: true, name: '玩家' });
 
@@ -250,6 +259,7 @@
     this.helpOpen = false;
     this.settingsOpen = false;
     this.achievementsOpen = false;
+    this.garageOpen = false;
     this.lastResult = null;
     this.pbDelta = null;
     this.lastLapFlash = 0;
@@ -279,6 +289,17 @@
 
     // 首次进入且音频仍被浏览器锁定：倒计时先停在「准备」，等手势解锁后完整播放 3/2/1
     this.waitingStart = this._needsStartGate();
+
+    // 新档首局：用一条轻提示把最容易误解的三个机制说清楚
+    // （成熟玩家不受影响；完成后 stats.races 会变成 1）
+    var stats = this.progress && this.progress.data && this.progress.data.stats;
+    if (stats && stats.races === 0) {
+      this.toast = {
+        text: '自动油门 · 漂移松手冲刺 · 倒车可减速',
+        t: 4.2,
+        total: 4.2
+      };
+    }
   };
 
   /**
@@ -321,6 +342,8 @@
     }
 
     this.camera.snapTo(this.player.x, this.player.y);
+    this._leadX = 0;
+    this._leadY = 0;
   };
 
   RaceScene.prototype.onResize = function () {
@@ -352,6 +375,12 @@
         this.settings.items !== false && this.mode !== 'time'
       );
     }
+    // 道具键在计时赛 / 关闭道具补给时不显示，命中区也必须同步关闭
+    if (this.input && this.input.setItemButtonEnabled) {
+      this.input.setItemButtonEnabled(
+        this.settings.items !== false && this.mode !== 'time'
+      );
+    }
     if (this.settings.reducedMotion) this.camera.trauma = 0;
   };
 
@@ -365,12 +394,68 @@
   };
 
   /**
+   * 应用当前选中的车辆：
+   * 配色写入玩家车辆，属性倍率生成独立的 physics 视图（不改全局配置，AI 不受影响）
+   */
+  RaceScene.prototype._applyKart = function () {
+    var data = this.progress && this.progress.data;
+    var id = this.settings.kart;
+    var kart = Kart.Garage.get(id);
+    if (!kart || !Kart.Garage.isUnlocked(data, id)) {
+      kart = Kart.Garage.defaultKart();
+      if (kart) this.settings.kart = kart.id;
+    }
+    if (!kart) return;
+    this.kartDef = kart;
+    this.player.palette = kart.palette;
+    this._playerConfig = {
+      physics: Kart.Garage.physicsFor(this.config.physics, kart)
+    };
+  };
+
+  /** 打开车库：键盘焦点对准当前车辆 */
+  RaceScene.prototype._openGarage = function () {
+    this.garageFocus = Math.max(0, Kart.Garage.indexOf(this.settings.kart));
+    this.garageOpen = true;
+    this.audio.ui();
+  };
+
+  /** 选择车辆：未解锁给出提示，已解锁立即应用并持久化 */
+  RaceScene.prototype._selectGarageKart = function (id) {
+    var kart = Kart.Garage.get(id);
+    if (!kart) return;
+    this.garageFocus = Math.max(0, Kart.Garage.indexOf(id));
+
+    var data = this.progress && this.progress.data;
+    if (!Kart.Garage.isUnlocked(data, id)) {
+      if (this.adapter && this.adapter.showToast) {
+        this.adapter.showToast(Kart.Garage.unlockHint(kart));
+      }
+      this.audio.ui();
+      return;
+    }
+
+    this.settings.kart = kart.id;
+    if (this.progress) this.progress.setSetting('kart', kart.id);
+    this._applyKart();
+    this.audio.ui();
+    if (this.adapter && this.adapter.showToast) {
+      this.adapter.showToast('已选择「' + kart.name + '」');
+    }
+  };
+
+  /**
    * 手动暂停/继续：只冻结世界与计时，渲染继续（暂停遮罩需要每帧绘制）。
    * 说明/设置遮罩打开时先关遮罩；结算面板与赛道加载期间不响应，避免遮罩挡住按钮。
    */
   RaceScene.prototype.togglePause = function () {
     if (this.replay) {
       this.endReplay();
+      return;
+    }
+    if (this.garageOpen) {
+      this.garageOpen = false;
+      this.audio.ui();
       return;
     }
     if (this.helpOpen) {
@@ -415,8 +500,16 @@
   /** 打开赛道面板：页签与键盘焦点都对准当前赛道 */
   RaceScene.prototype._openTrackMenu = function () {
     this.menuMode = this.mode;
-    this.menuFocus = Math.max(0, Kart.TrackRegistry.indexOf(this.track.id));
+    this.menuFocus = Math.max(0, Kart.TrackRegistry.menuIndexOf(this.track.id));
+    // 新档第一次打开面板时，把焦点落在「新手训练场」，给新玩家一个更轻松的入口
+    var stats = this.progress && this.progress.data && this.progress.data.stats;
+    if (stats && stats.races === 0) {
+      var rookie = Kart.TrackRegistry.menuIndexOf('rookie-yard');
+      if (rookie >= 0) this.menuFocus = rookie;
+    }
     this.menuOpen = true;
+    // 预载其余赛道数据：卡片缩略图需要几何才能绘制（失败静默，不影响选赛道）
+    Kart.TrackRegistry.preload(this.adapter);
   };
 
   /**
@@ -424,6 +517,31 @@
    * 其它状态不拦截，保持原有比赛按键。
    */
   RaceScene.prototype._onKey = function (code) {
+    // 车库面板：方向键切换焦点，Enter 使用；Esc / P 交给 togglePause 关闭
+    if (this.garageOpen) {
+      var karts = Kart.Garage.list;
+      if (!karts.length) return;
+      if (code === 'Enter' || code === 'NumpadEnter') {
+        var focused = karts[this.garageFocus];
+        if (focused) this._selectGarageKart(focused.id);
+        return;
+      }
+      var kartDelta = 0;
+      if (code === 'ArrowLeft' || code === 'ArrowUp' ||
+        code === 'KeyA' || code === 'KeyW') {
+        kartDelta = -1;
+      } else if (code === 'ArrowRight' || code === 'ArrowDown' ||
+        code === 'KeyD' || code === 'KeyS') {
+        kartDelta = 1;
+      }
+      if (kartDelta) {
+        this.garageFocus = (this.garageFocus + kartDelta + karts.length) %
+          karts.length;
+        this.audio.ui();
+      }
+      return;
+    }
+
     // 「准备」阶段：面板未打开时除 Esc/P（交给 togglePause）与 R（交给重开点击）外，
     // 任意键都发车；面板打开时按键交给面板处理（赛道面板可用方向键选择）
     if (this.waitingStart && !this.menuOpen && !this.helpOpen &&
@@ -435,7 +553,7 @@
       return;
     }
     if (!this.menuOpen || this.loadingTrackId) return;
-    var list = Kart.TrackRegistry.list;
+    var list = Kart.TrackRegistry.menuList();
     if (!list.length) return;
 
     if (code === 'Enter' || code === 'NumpadEnter') {
@@ -462,14 +580,16 @@
 
   /** Enter：与点击卡片一致——当前赛道且模式未变只关闭，未解锁给出提示，其余直接开赛 */
   RaceScene.prototype._confirmTrackFocus = function () {
-    var list = Kart.TrackRegistry.list;
+    var list = Kart.TrackRegistry.menuList();
     var meta = list[this.menuFocus];
     if (!meta) return;
     this.audio.ui();
     if (this.progress && !this.progress.isUnlocked(meta.id)) {
-      var prev = list[this.menuFocus - 1];
+      // 提示解锁条件：按解锁链顺序取上一条，与面板展示顺序无关
+      var index = Kart.TrackRegistry.indexOf(meta.id);
+      var prev = Kart.TrackRegistry.list[index - 1];
       if (this.adapter && this.adapter.showToast) {
-        this.adapter.showToast('完成「' + (prev ? prev.name : '上一关') + '」解锁');
+        this.adapter.showToast('竞速赛完成「' + (prev ? prev.name : '上一关') + '」解锁');
       }
       return;
     }
@@ -527,6 +647,23 @@
     // 回放中：点击任意处退出，回到结算面板
     if (this.replay) {
       this.endReplay();
+      this._tapFxAt(x, y);
+      return;
+    }
+
+    // 车库面板：点车辆选择 / 点完成或空白关闭
+    if (this.garageOpen) {
+      if (x < 0) return;   // 键盘 R 在车库里不触发重开
+      var gHit = Kart.GarageMenu.hitTest(this, info, x, y);
+      if (gHit && gHit.type === 'close') {
+        this.garageOpen = false;
+        this.audio.ui();
+      } else if (gHit && gHit.type === 'kart') {
+        this._selectGarageKart(gHit.id);
+      } else if (x >= 0) {
+        this.garageOpen = false;
+        this.audio.ui();
+      }
       this._tapFxAt(x, y);
       return;
     }
@@ -589,20 +726,22 @@
     // 赛道面板优先于暂停遮罩：暂停中也能打开 / 关闭它
     if (this.menuOpen) {
       var hitTrack = Kart.TrackMenu.hitTest(this, info, x, y);
-      if (hitTrack && hitTrack.type === 'mode') {
+      if (hitTrack && hitTrack.type === 'garage') {
+        this._openGarage();
+      } else if (hitTrack && hitTrack.type === 'mode') {
         this.audio.ui();
         this.setSetting('mode', hitTrack.mode);
         this.menuMode = hitTrack.mode;
       } else if (hitTrack && hitTrack.type === 'track') {
         this.audio.ui();
         // 点击与键盘共用同一焦点，选中框跟随鼠标
-        this.menuFocus = Math.max(0, Kart.TrackRegistry.indexOf(hitTrack.id));
+        this.menuFocus = Math.max(0, Kart.TrackRegistry.menuIndexOf(hitTrack.id));
         if (this.progress && !this.progress.isUnlocked(hitTrack.id)) {
           // 未解锁赛道：给出明确反馈，而不是点击后毫无反应
           var index = Kart.TrackRegistry.indexOf(hitTrack.id);
           var prev = Kart.TrackRegistry.list[index - 1];
           if (this.adapter && this.adapter.showToast) {
-            this.adapter.showToast('完成「' + (prev ? prev.name : '上一关') + '」解锁');
+            this.adapter.showToast('竞速赛完成「' + (prev ? prev.name : '上一关') + '」解锁');
           }
         } else if (hitTrack.id === this.track.id && this.menuMode === this.mode) {
           // 点当前赛道且模式未变：直接返回比赛，避免误触重开
@@ -626,20 +765,22 @@
         return;
       }
       var pl = Kart.HUD.pauseLayout(info);
-      if (Kart.HUD.hitRect(pl.cont, x, y)) {
+      if (Kart.HUD.hitButtonRect(pl.cont, info, x, y)) {
         this.togglePause();
-      } else if (Kart.HUD.hitRect(pl.restart, x, y)) {
+      } else if (Kart.HUD.hitButtonRect(pl.restart, info, x, y)) {
         this.audio.ui();
         this.restart();
-      } else if (Kart.HUD.hitRect(pl.tracks, x, y)) {
+      } else if (Kart.HUD.hitButtonRect(pl.tracks, info, x, y)) {
         this.audio.ui();
         this._openTrackMenu();   // 保持暂停，关闭面板后回到暂停菜单
-      } else if (Kart.HUD.hitRect(pl.settings, x, y)) {
+      } else if (Kart.HUD.hitButtonRect(pl.settings, info, x, y)) {
         this.audio.ui();
         this.settingsOpen = true;  // 保持暂停，关闭设置后回到暂停菜单
-      } else if (Kart.HUD.hitRect(pl.achievements, x, y)) {
+      } else if (Kart.HUD.hitButtonRect(pl.achievements, info, x, y)) {
         this.audio.ui();
         this.achievementsOpen = true;
+      } else if (Kart.HUD.hitButtonRect(pl.garage, info, x, y)) {
+        this._openGarage();
       }
       this._tapFxAt(x, y);
       return;
@@ -647,13 +788,13 @@
 
     if (this.showResults) {
       var layout = Kart.HUD.resultsLayout(this, info);
-      if (x < 0 || Kart.HUD.hitRect(layout.restart, x, y)) {
+      if (x < 0 || Kart.HUD.hitButtonRect(layout.restart, info, x, y)) {
         this.audio.ui();
         this.restart();
-      } else if (Kart.HUD.hitRect(layout.tracks, x, y)) {
+      } else if (Kart.HUD.hitButtonRect(layout.tracks, info, x, y)) {
         this.audio.ui();
         this._openTrackMenu();
-      } else if (layout.replay && Kart.HUD.hitRect(layout.replay, x, y)) {
+      } else if (layout.replay && Kart.HUD.hitButtonRect(layout.replay, info, x, y)) {
         this.startReplay();
       }
       this._tapFxAt(x, y);
@@ -663,19 +804,19 @@
     // 「准备」阶段：点左上角「操作 / 设置 / 赛道」先打开对应入口，不直接发车；
     // 点其它位置（含暂停按钮）才解锁音频并开始倒计时
     if (this.waitingStart) {
-      if (Kart.HUD.hitRect(Kart.HUD.settingsButtonRect(info, this.config), x, y)) {
+      if (Kart.HUD.topButtonHit('settings', info, this.config, x, y)) {
         this.audio.ui();
         this.settingsOpen = true;
         this._tapFxAt(x, y);
         return;
       }
-      if (Kart.HUD.hitRect(Kart.HUD.helpButtonRect(info, this.config), x, y)) {
+      if (Kart.HUD.topButtonHit('help', info, this.config, x, y)) {
         this.audio.ui();
         this.helpOpen = true;
         this._tapFxAt(x, y);
         return;
       }
-      if (Kart.HUD.hitRect(Kart.HUD.trackButtonRect(info, this.config), x, y)) {
+      if (Kart.HUD.topButtonHit('track', info, this.config, x, y)) {
         this.audio.ui();
         this._openTrackMenu();
         this._tapFxAt(x, y);
@@ -694,27 +835,27 @@
       return;
     }
 
-    if (Kart.HUD.hitRect(Kart.HUD.settingsButtonRect(info, this.config), x, y)) {
+    if (Kart.HUD.topButtonHit('settings', info, this.config, x, y)) {
       this.audio.ui();
       this.settingsOpen = true;
       this._tapFxAt(x, y);
       return;
     }
 
-    if (Kart.HUD.hitRect(Kart.HUD.helpButtonRect(info, this.config), x, y)) {
+    if (Kart.HUD.topButtonHit('help', info, this.config, x, y)) {
       this.audio.ui();
       this.helpOpen = true;
       this._tapFxAt(x, y);
       return;
     }
 
-    if (Kart.HUD.hitRect(Kart.HUD.pauseButtonRect(info, this.config), x, y)) {
+    if (Kart.HUD.topButtonHit('pause', info, this.config, x, y)) {
       this.togglePause();
       this._tapFxAt(x, y);
       return;
     }
 
-    if (Kart.HUD.hitRect(Kart.HUD.trackButtonRect(info, this.config), x, y)) {
+    if (Kart.HUD.topButtonHit('track', info, this.config, x, y)) {
       this.audio.ui();
       this._openTrackMenu();
       this._tapFxAt(x, y);
@@ -978,7 +1119,7 @@
       nitro: !finished && this.input.nitro,
       reverse: !finished && this.input.reverse,
       throttle: finished ? 0 : 1
-    }, this.track, this.config);
+    }, this.track, this._playerConfig);
     // 本场是否出过界（零失误成就用）
     if (this.player.offTrack) this._offTrackUsed = true;
 
@@ -1487,6 +1628,16 @@
     var cfg = this.config.camera;
     var player = this.player;
 
+    // 出界超时复位：车辆被瞬移回中心线，镜头直接切过去，
+    // 否则平滑跟随会拉着整屏画面长距离扫过赛道，很容易晕
+    if (player.justRespawned) {
+      player.justRespawned = false;
+      this._leadX = 0;
+      this._leadY = 0;
+      this.camera.snapTo(player.x, player.y);
+      return;
+    }
+
     var leadX = player.vx * cfg.followLead;
     var leadY = player.vy * cfg.followLead;
     var leadLen = Math.sqrt(leadX * leadX + leadY * leadY);
@@ -1496,9 +1647,16 @@
       leadY *= k;
     }
 
+    // 前视向量做低通平滑：转向 / 漂移时速度方向会快速摆动，
+    // 直接取瞬时值会让镜头绕着车来回甩，俯视角下非常容易晕
+    var response = cfg.leadResponse > 0 ? cfg.leadResponse : 0;
+    var a = response > 0 ? 1 - Math.exp(-response * dt) : 1;
+    this._leadX += (leadX - this._leadX) * a;
+    this._leadY += (leadY - this._leadY) * a;
+
     this.camera.follow(
-      player.x + leadX,
-      player.y + leadY,
+      player.x + this._leadX,
+      player.y + this._leadY,
       dt,
       cfg.followSmoothing
     );
@@ -1507,8 +1665,8 @@
   /** 世界是否被覆盖层冻结（暂停 / 菜单 / 说明 / 设置 / 成就 / 等待发车 / 加载 / 结算） */
   RaceScene.prototype._isWorldFrozen = function () {
     return !!(this.paused || this.helpOpen || this.settingsOpen ||
-      this.achievementsOpen || this.menuOpen || this.waitingStart ||
-      this.loadingTrackId || this.showResults);
+      this.achievementsOpen || this.garageOpen || this.menuOpen ||
+      this.waitingStart || this.loadingTrackId || this.showResults);
   };
 
   /** 冻结画面指纹：状态不变时无需每帧重绘世界 */
@@ -1519,6 +1677,9 @@
       this.helpOpen ? 1 : 0,
       this.settingsOpen ? 1 : 0,
       this.achievementsOpen ? 1 : 0,
+      this.garageOpen ? 1 : 0,
+      this.garageFocus,
+      this.settings.kart || '',
       this.settingsTab || '',
       this.menuOpen ? 1 : 0,
       this.waitingStart ? 1 : 0,
@@ -1538,6 +1699,8 @@
       this.menuFocus,
       this.mode,
       this.track.id,
+      // 赛道数据按需到达后卡片缩略图才能绘制：版本变化必须触发一次重绘
+      Kart.TrackRegistry.version(),
       r.width, r.height, r.dpr
     ].join('|');
   };
@@ -1677,9 +1840,14 @@
     Kart.HUD.drawStartBoostFlash(ctx, this, info);
     Kart.HUD.drawFinishFlash(ctx, this, info);
     Kart.HUD.drawResults(ctx, this, info);
-    Kart.TouchControls.draw(ctx, this, info);
 
-    if (this.menuOpen) {
+    // 结算面板展开后不再绘制虚拟按键：漂移键位于屏幕中央，
+    // 且此时点击已全部交给结算面板，按键既无用又会遮挡卡片
+    if (!this.showResults) {
+      Kart.TouchControls.draw(ctx, this, info);
+    }
+
+    if (this.menuOpen && !this.garageOpen) {
       Kart.TrackMenu.draw(ctx, this, info);
     }
 
@@ -1702,6 +1870,10 @@
 
     if (this.achievementsOpen) {
       Kart.AchievementsMenu.draw(ctx, this, info);
+    }
+
+    if (this.garageOpen) {
+      Kart.GarageMenu.draw(ctx, this, info);
     }
 
     Kart.HUD.drawTapFx(ctx, this, info);

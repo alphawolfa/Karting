@@ -157,7 +157,7 @@
         ctx.fill();
 
         ctx.textAlign = 'left';
-        ctx.fillStyle = unlocked ? '#e9f5ee' : 'rgba(233,245,238,0.42)';
+        ctx.fillStyle = unlocked ? '#e9f5ee' : 'rgba(233,245,238,0.55)';
         ctx.font = nameFont;
         var nameY = cell.h < Math.round(30 * scale)
           ? cell.y + cell.h * 0.5
@@ -167,8 +167,8 @@
         // 矮屏上只保留成就名，避免两行文字重叠
         if (cell.h >= Math.round(30 * scale)) {
           ctx.fillStyle = unlocked
-            ? 'rgba(233,245,238,0.50)'
-            : 'rgba(233,245,238,0.28)';
+            ? 'rgba(233,245,238,0.55)'
+            : 'rgba(233,245,238,0.4)';
           ctx.font = descFont;
           ctx.fillText(item.desc, cell.x + Math.round(10 * scale),
             cell.y + Math.round(cell.h - 10 * scale));
@@ -176,8 +176,8 @@
       }
 
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(233,245,238,0.42)';
-      ctx.font = '500 ' + Math.round(10 * scale) + 'px ' + FONT;
+      ctx.fillStyle = 'rgba(233,245,238,0.6)';
+      ctx.font = '500 ' + Math.round(11 * scale) + 'px ' + FONT;
       ctx.fillText('完成比赛即可逐步解锁 · 点击空白处关闭',
         info.width * 0.5, l.hintY);
 

@@ -66,7 +66,8 @@ function createMockAudioContextClass(instances) {
       oscillators: [],
       filters: [],
       sources: [],
-      buffers: []
+      buffers: [],
+      shapers: []
     };
     instances.push(this);
   }
@@ -98,6 +99,14 @@ function createMockAudioContextClass(instances) {
     node.Q = makeParam('Q');
     node.gain = makeParam('gain');
     this.created.filters.push(node);
+    return node;
+  };
+
+  MockAudioContext.prototype.createWaveShaper = function () {
+    var node = makeNode('wave-shaper');
+    node.curve = null;
+    node.oversample = 'none';
+    this.created.shapers.push(node);
     return node;
   };
 

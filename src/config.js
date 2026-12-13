@@ -42,16 +42,17 @@
     /* ---------------- 音效（程序化合成，无音频素材） ---------------- */
     audio: {
       masterVolume: 0.5,      // 总音量（0~1）
-      engineVolume: 0.6,      // 引擎 / 胎噪 / 氮气 / 出界等持续音相对音量
+      engineVolume: 0.4,      // 引擎 / 胎噪 / 氮气 / 出界等持续音相对音量
       sfxVolume: 0.9          // 一次性音效相对音量
     },
 
     /* ---------------- 相机 ---------------- */
     camera: {
-      viewHeight: 60,         // 跟随模式：纵向可见世界高度（米），越小越贴近
-      followLead: 0.32,       // 前视时间（秒）：朝速度方向提前量，速度越快看得越远
-      maxLead: 9,             // 前视距离上限（米）
-      followSmoothing: 9      // 跟随平滑系数（1/s），越大越硬跟
+      viewHeight: 72,         // 跟随模式：纵向可见世界高度（米），越小越贴近
+      followLead: 0.05,       // 前视时间（秒）：朝速度方向提前量，速度越快看得越远
+      maxLead: 2,             // 前视距离上限（米）：过大会让镜头随速度方向甩动
+      leadResponse: 4.5,      // 前视向量平滑（1/s）：越小前视点变化越缓，镜头越稳
+      followSmoothing: 14     // 跟随平滑系数（1/s），越大越硬跟
     },
 
     /* ---------------- 车辆物理（全部可调，逻辑层不写死） ---------------- */
@@ -252,6 +253,71 @@
       }
     },
 
+    /* ---------------- 车库（可解锁车辆） ---------------- */
+    garage: {
+      defaultId: 'ember',       // 默认车辆（未选择 / 存档无效时使用）
+      // tuning 为属性倍率：极速 / 加速 / 抓地 / 氮气，1.00 为基准
+      // unlock.type：default 默认解锁 / golds 金牌数 / wins 竞速赛夺冠数 / races 总场次
+      karts: [
+        {
+          id: 'ember',
+          name: '赤焰',
+          tag: '均衡',
+          desc: '转向与速度均衡，适合熟悉赛道',
+          palette: {
+            body: '#e8503a',
+            bodyDark: '#a8342a',
+            trim: '#f2efe6',
+            helmet: '#f7f3ea'
+          },
+          tuning: { speed: 1.00, accel: 1.00, grip: 1.00, nitro: 1.00 },
+          unlock: { type: 'default' }
+        },
+        {
+          id: 'jade',
+          name: '青蜂',
+          tag: '加速',
+          desc: '起步与出弯更快，极速略低',
+          palette: {
+            body: '#3fbf7f',
+            bodyDark: '#2a7f54',
+            trim: '#e9fff4',
+            helmet: '#f7f3ea'
+          },
+          tuning: { speed: 0.97, accel: 1.12, grip: 1.05, nitro: 0.95 },
+          unlock: { type: 'golds', count: 1 }
+        },
+        {
+          id: 'silver',
+          name: '银翼',
+          tag: '极速',
+          desc: '直道更快，抓地稍弱',
+          palette: {
+            body: '#c9d4e0',
+            bodyDark: '#8794a3',
+            trim: '#2b3038',
+            helmet: '#f7f3ea'
+          },
+          tuning: { speed: 1.07, accel: 0.96, grip: 0.93, nitro: 1.04 },
+          unlock: { type: 'wins', count: 1 }
+        },
+        {
+          id: 'violet',
+          name: '紫曜',
+          tag: '综合',
+          desc: '各方面小幅度强化，跑够场次解锁',
+          palette: {
+            body: '#d24fd0',
+            bodyDark: '#8f2f8f',
+            trim: '#ffe9ff',
+            helmet: '#f7f3ea'
+          },
+          tuning: { speed: 1.03, accel: 1.03, grip: 1.02, nitro: 1.06 },
+          unlock: { type: 'races', count: 10 }
+        }
+      ]
+    },
+
     /* ---------------- 特效 ---------------- */
     effects: {
       skidLife: 2.4,          // 胎痕存活时间（秒）
@@ -292,9 +358,10 @@
       },
 
       // 屏幕震动：trauma 累积模型，偏移 = maxOffset × trauma²（单位 CSS px）
+      // 振幅刻意压低：俯视角下整屏位移过大会直接引起眩晕
       shake: {
         decay: 3.2,           // trauma 每秒衰减量（0~1）
-        maxOffset: 14,        // 最大屏幕偏移（CSS px）
+        maxOffset: 7,         // 最大屏幕偏移（CSS px）
         kartHit: 0.30,        // 撞车基础震动量
         obstacleHit: 0.55,    // 撞障碍物基础震动量
         startBoost: 0.25      // 起步加速震动量
@@ -329,7 +396,7 @@
         maxRadius: 52,
         gap: 10
       },
-      // 道具键：叠在漂移键上方，拾取道具后点击使用
+      // 道具键：漂移键右侧，拾取道具后点击使用；空手时淡显
       itemButton: {
         radiusRatio: 0.075,
         minRadius: 26,
@@ -753,6 +820,7 @@
 
     /* ---------------- 赛道（通用几何参数） ---------------- */
     track: {
+      lengthScale: 1.5,         // 赛道整体缩放：控制点围绕形心等比放大，1.5 = 单圈长度 +50%
       sampleStep: 2.5,          // 中心线均匀重采样间距（米）：出界/AI 精度由此决定
       kerbWidth: 1.25,          // 路肩宽度（米）
       kerbBlockLength: 4.5,     // 路肩红白块长度（米）

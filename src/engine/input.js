@@ -32,6 +32,7 @@
 
     this._touches = {};  // touchId -> 'left' | 'right' | 'drift' | 'nitro' | 'reverse' | 'item'
     this._keys = {};     // KeyboardEvent.code -> true
+    this.itemButtonEnabled = true; // 道具键未显示时（计时赛 / 关闭道具）不参与命中
     this._tapHandlers = [];
     this._pauseHandlers = [];
     this._moveHandlers = [];
@@ -81,12 +82,17 @@
     var halfWidth = info.width * 0.5;
 
     // 圆形功能键优先：命中判定比视觉半径略大，手指偏一点也能按到
+    // 道具键只在比赛且开启道具补给时出现；隐藏时不能留下不可见的命中死区
     var buttons = [
       { zone: 'drift', x: layout.drift.x, y: layout.drift.y, r: layout.drift.r },
       { zone: 'nitro', x: layout.nitro.x, y: layout.nitro.y, r: layout.nitro.r },
-      { zone: 'reverse', x: layout.reverse.x, y: layout.reverse.y, r: layout.reverse.r },
-      { zone: 'item', x: layout.item.x, y: layout.item.y, r: layout.item.r }
+      { zone: 'reverse', x: layout.reverse.x, y: layout.reverse.y, r: layout.reverse.r }
     ];
+    if (this.itemButtonEnabled) {
+      buttons.push({
+        zone: 'item', x: layout.item.x, y: layout.item.y, r: layout.item.r
+      });
+    }
 
     var map = {};
     for (var i = 0; i < points.length; i++) {
@@ -116,6 +122,11 @@
     if (pressed) this._keys[code] = true;
     else delete this._keys[code];
     this._recompute();
+  };
+
+  /** 道具键是否参与触摸命中（计时赛 / 关闭道具补给时关闭，避免隐形按钮吞掉转向） */
+  InputController.prototype.setItemButtonEnabled = function (enabled) {
+    this.itemButtonEnabled = !!enabled;
   };
 
   InputController.prototype._recompute = function () {

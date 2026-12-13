@@ -17,7 +17,7 @@
     id: 'cliff-hairpin',
     name: '断崖发卡',
     laps: 3,
-    roadWidth: 9.5,
+    roadWidth: 15.5,
     theme: 'cliff',
     points: [
       [175, 230], [250, 230], [295, 220], [322, 190], [332, 152],

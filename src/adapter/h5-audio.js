@@ -41,6 +41,7 @@
     this.engineBus = null;    // 持续音总线（受 engineVolume 控制）
     this.noiseBuffer = null;  // 复用的白噪声缓冲
     this.enabled = true;
+    this.unavailable = false; // AudioContext 创建失败：永久降级为静音，不再拦截开赛
     this._engine = null;      // 持续音节点集合
   }
 
@@ -75,6 +76,7 @@
         this.ctx = new Ctx();
       } catch (e) {
         this.ctx = null;
+        this.unavailable = true;
         return;
       }
 

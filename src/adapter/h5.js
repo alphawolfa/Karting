@@ -422,7 +422,7 @@
    * 用于开赛前等待用户手势，保证倒计时 3/2/1 与 GO 完整发声。
    */
   H5Adapter.prototype.isAudioLocked = function () {
-    if (!this._audio || this._audio.ctx) return false;
+    if (!this._audio || this._audio.ctx || this._audio.unavailable) return false;
     return !!(root.AudioContext || root.webkitAudioContext);
   };
 

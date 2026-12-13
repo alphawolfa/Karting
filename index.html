@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#080d0b">
+<title>卡丁车竞速</title>
+<!--
+  单文件可直接双击打开：全部使用经典 script，无 ES Module（file:// 下 module 会被 CORS 拦截）。
+  画布由 H5Adapter 创建，因此 body 内无需任何游戏 DOM。
+  加载顺序 = 依赖顺序，不可调整。
+-->
+</head>
+<body>
+<noscript>本游戏需要开启 JavaScript 才能运行。</noscript>
+
+<!-- 配置 -->
+<script src="src/config.js"></script>
+
+<!-- 通用绘制工具（UI / 画师共用） -->
+<script src="src/engine/draw-utils.js"></script>
+
+<!-- 平台适配层：逻辑层唯一允许的宿主能力入口 -->
+<script src="src/adapter/platform.js"></script>
+<script src="src/adapter/h5-audio.js"></script>
+<script src="src/adapter/h5.js"></script>
+
+<!-- 赛道数据与几何 -->
+<script src="src/track/geometry.js"></script>
+<script src="src/track/tracks.js"></script>
+
+<!-- 实体与引擎 -->
+<script src="src/entities/kart.js"></script>
+<script src="src/entities/ai-driver.js"></script>
+<script src="src/engine/loop.js"></script>
+<script src="src/engine/camera.js"></script>
+<script src="src/engine/control-layout.js"></script>
+<script src="src/engine/input.js"></script>
+<script src="src/engine/audio.js"></script>
+<script src="src/engine/collision.js"></script>
+<script src="src/engine/skid-marks.js"></script>
+<script src="src/engine/particles.js"></script>
+<script src="src/engine/item-system.js"></script>
+<script src="src/engine/race-state.js"></script>
+<script src="src/engine/ghost.js"></script>
+<script src="src/engine/achievements.js"></script>
+<script src="src/engine/progress.js"></script>
+<script src="src/engine/renderer.js"></script>
+<script src="src/engine/scenery-painter.js"></script>
+<script src="src/engine/track-painter.js"></script>
+<script src="src/engine/obstacle-painter.js"></script>
+<script src="src/engine/item-painter.js"></script>
+<script src="src/engine/kart-painter.js"></script>
+
+<!-- UI 与场景 -->
+<script src="src/ui/hud.js"></script>
+<script src="src/ui/minimap.js"></script>
+<script src="src/ui/touch-controls.js"></script>
+<script src="src/ui/track-menu.js"></script>
+<script src="src/ui/settings-menu.js"></script>
+<script src="src/ui/achievements-menu.js"></script>
+<script src="src/scenes/race.js"></script>
+
+<!-- 启动 -->
+<script src="src/main.js"></script>
+</body>
+</html>

@@ -185,6 +185,12 @@
     ctx.fillStyle = unlocked ? '#f2f7f4' : 'rgba(233,245,238,0.35)';
     ctx.fillText(meta.name, cx, nameY);
 
+    // 「当前」角标只在赛道名右侧放得下时才画：窄卡片上会压住赛道名。
+    // 名字居中，角标右对齐，因此按两者的实际边缘判断（而非卡片宽度阈值）。
+    var tagW = Math.round(38 * scale);
+    var tagFits = cx + ctx.measureText(meta.name).width * 0.5 +
+      Math.round(6 * scale) <= card.x + card.w - tagW - Math.round(8 * scale);
+
     ctx.font = '500 ' + small + 'px ' + FONT;
     ctx.fillStyle = 'rgba(233,245,238,0.42)';
     ctx.fillText((meta.difficulty ? meta.difficulty + ' · ' : '') + meta.laps + ' 圈', cx, subY);
@@ -211,8 +217,7 @@
       }
 
       // 窄卡片上「当前」标签会压住赛道名，改由绿色描边表示
-      if (isCurrent && !compact) {
-        var tagW = Math.round(38 * scale);
+      if (isCurrent && !compact && tagFits) {
         var tagH = Math.round(18 * scale);
         var tagX = card.x + card.w - tagW - Math.round(8 * scale);
         var tagY = card.y + Math.round(8 * scale);

@@ -369,12 +369,6 @@
    * 说明/设置遮罩打开时先关遮罩；结算面板与赛道加载期间不响应，避免遮罩挡住按钮。
    */
   RaceScene.prototype.togglePause = function () {
-    // 开赛前的「准备」阶段：Esc / P 也当作开始手势，而不是暂停
-    if (this.waitingStart) {
-      this.waitingStart = false;
-      this.audio.ui();
-      return;
-    }
     if (this.replay) {
       this.endReplay();
       return;
@@ -401,6 +395,12 @@
       this.audio.ui();
       return;
     }
+    // 开赛前的「准备」阶段：Esc / P 也当作开始手势，而不是暂停
+    if (this.waitingStart) {
+      this.waitingStart = false;
+      this.audio.ui();
+      return;
+    }
     if (this.loadingTrackId || this.showResults) return;
     this.paused = !this.paused;
     this.audio.ui();
@@ -424,8 +424,10 @@
    * 其它状态不拦截，保持原有比赛按键。
    */
   RaceScene.prototype._onKey = function (code) {
-    // 「准备」阶段：除 Esc/P（交给 togglePause）与 R（交给重开点击）外，任意键都发车
-    if (this.waitingStart) {
+    // 「准备」阶段：面板未打开时除 Esc/P（交给 togglePause）与 R（交给重开点击）外，
+    // 任意键都发车；面板打开时按键交给面板处理（赛道面板可用方向键选择）
+    if (this.waitingStart && !this.menuOpen && !this.helpOpen &&
+      !this.settingsOpen && !this.achievementsOpen) {
       if (code !== 'Escape' && code !== 'KeyP' && code !== 'KeyR') {
         this.waitingStart = false;
         this.audio.ui();
@@ -513,19 +515,14 @@
     if (Kart.app) Kart.app.track = track;
   };
 
-  /** 点击处理：回放 → 操作说明 → 成就 → 设置 → 暂停 → 赛道面板 → 结算按钮 → 左上角入口 */
+  /**
+   * 点击处理：回放 → 操作说明 → 成就 → 设置 → 暂停 → 赛道面板 → 结算按钮 →
+   * 「准备」阶段入口 → 左上角入口
+   */
   RaceScene.prototype._onTap = function (x, y) {
     var info = { width: this.renderer.width, height: this.renderer.height };
 
     if (this.loadingTrackId) return;
-
-    // 「准备」阶段：首次点击 / 按键只负责解锁音频并发车，不再穿透到其它 UI
-    if (this.waitingStart) {
-      this.waitingStart = false;
-      this.audio.ui();
-      this._tapFxAt(x, y);
-      return;
-    }
 
     // 回放中：点击任意处退出，回到结算面板
     if (this.replay) {
@@ -659,6 +656,33 @@
       } else if (layout.replay && Kart.HUD.hitRect(layout.replay, x, y)) {
         this.startReplay();
       }
+      this._tapFxAt(x, y);
+      return;
+    }
+
+    // 「准备」阶段：点左上角「赛道 / 操作 / 设置」先打开对应入口，不直接发车；
+    // 点其它位置（含暂停按钮）才解锁音频并开始倒计时
+    if (this.waitingStart) {
+      if (Kart.HUD.hitRect(Kart.HUD.settingsButtonRect(info, this.config), x, y)) {
+        this.audio.ui();
+        this.settingsOpen = true;
+        this._tapFxAt(x, y);
+        return;
+      }
+      if (Kart.HUD.hitRect(Kart.HUD.helpButtonRect(info, this.config), x, y)) {
+        this.audio.ui();
+        this.helpOpen = true;
+        this._tapFxAt(x, y);
+        return;
+      }
+      if (Kart.HUD.hitRect(Kart.HUD.trackButtonRect(info, this.config), x, y)) {
+        this.audio.ui();
+        this._openTrackMenu();
+        this._tapFxAt(x, y);
+        return;
+      }
+      this.waitingStart = false;
+      this.audio.ui();
       this._tapFxAt(x, y);
       return;
     }

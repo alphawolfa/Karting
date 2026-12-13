@@ -16,6 +16,11 @@
     '-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;',
     '-webkit-touch-callout:none;overscroll-behavior:none;}',
     '#kart-stage{position:fixed;left:0;top:0;right:0;bottom:0;overflow:hidden;}',
+    // 安全区：viewport-fit=cover 下把游戏区域收进刘海 / 圆角 / Home Indicator 之内，
+    // 否则横屏时左上入口会被刘海压住、底部转向键会落在系统手势区里。
+    // 第一条规则是兜底，不支持 env() 的旧浏览器忽略第二条，行为与之前一致。
+    '#kart-stage{left:env(safe-area-inset-left,0px);top:env(safe-area-inset-top,0px);',
+    'right:env(safe-area-inset-right,0px);bottom:env(safe-area-inset-bottom,0px);}',
     '#kart-canvas{display:block;width:100%;height:100%;touch-action:none;}',
     '#kart-orientation{position:fixed;left:0;top:0;right:0;bottom:0;z-index:100;display:none;',
     'flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#080d0b;',
@@ -170,8 +175,14 @@
   };
 
   H5Adapter.prototype.getSystemInfo = function () {
-    var w = window.innerWidth;
-    var h = window.innerHeight;
+    // 以画布 CSS 尺寸为准：画布已按安全区内缩，窗口尺寸在刘海屏上与画布不一致，
+    // 若继续用 innerWidth/innerHeight，UI 布局会与触摸坐标（相对画布）错位。
+    var w = this._canvas ? this._canvas.clientWidth : 0;
+    var h = this._canvas ? this._canvas.clientHeight : 0;
+    if (!w || !h) {
+      w = window.innerWidth;
+      h = window.innerHeight;
+    }
     return {
       width: w,
       height: h,

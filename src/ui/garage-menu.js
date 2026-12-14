@@ -9,7 +9,11 @@
 
   var Kart = root.Kart || (root.Kart = {});
   var FONT = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
-  var roundRect = Kart.Draw.roundRect;
+  var Draw = Kart.Draw;
+  var roundRect = Draw.roundRect;
+  var shade = Draw.shade;
+  var linearGradient = Draw.linearGradient;
+  var radialGradient = Draw.radialGradient;
 
   var STAT_ROWS = [
     { key: 'speed', label: '极速', color: '#7be0a8' },
@@ -118,7 +122,10 @@
     ctx.restore();
   }
 
-  /** 卡片顶部的俯视小车预览：只依赖车身配色，不绘制完整车辆 */
+  /**
+   * 卡片顶部的俯视小车预览：与比赛内车辆共用配色与受光方向
+   * （左上受光：上亮下暗 / 车头亮），保持迷你但立体。
+   */
   function drawKartPreview(ctx, cx, cy, w, palette) {
     var h = w * 0.50;
     var wheelW = w * 0.20;
@@ -126,54 +133,147 @@
     var wheelX = w * 0.31;
     var wheelY = h * 0.40;
 
+    var body = palette.body;
+    var bodyDark = palette.bodyDark;
+    var trim = palette.trim;
+    var helmet = palette.helmet;
+    var bodyHi = shade(body, 0.46);
+    var bodyLight = shade(body, 0.20);
+    var bodyShade = shade(body, -0.24);
+    var trimHi = shade(trim, 0.55);
+    var trimShade = shade(trim, -0.24);
+    var tire = '#1b1f24';
+    var tireHi = shade(tire, 0.40);
+    var tireDeep = shade(tire, -0.45);
+    // 渐变缓存的键：配色 + 位置尺寸，卡片重新布局后自动失效为新键
+    var k = 'kart|' + [body, bodyDark, trim, helmet].join('|') +
+      '|' + Math.round(cx) + '|' + Math.round(cy) + '|' + Math.round(w);
+
     ctx.save();
 
-    // 地面投影
-    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    // 地面柔影
+    ctx.fillStyle = radialGradient(ctx, 'shadow|' + k,
+      cx + w * 0.02, cy + h * 0.16, w * 0.04, w * 0.58,
+      [0, 'rgba(0,0,0,0.36)', 0.6, 'rgba(0,0,0,0.13)', 1, 'rgba(0,0,0,0)']);
     ctx.beginPath();
-    ctx.ellipse(cx + w * 0.02, cy + h * 0.16, w * 0.46, h * 0.34,
+    ctx.ellipse(cx + w * 0.02, cy + h * 0.16, w * 0.55, h * 0.40,
       0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 四轮
-    ctx.fillStyle = '#1b1f24';
-    roundRect(ctx, cx - wheelX - wheelW * 0.5, cy - wheelY - wheelH * 0.5,
-      wheelW, wheelH, wheelH * 0.4);
+    // 四轮：胎面渐变 + 金属轮毂点
+    for (var i = 0; i < 4; i++) {
+      var wx = cx + (i < 2 ? -wheelX : wheelX);
+      var wy = cy + (i % 2 === 0 ? -wheelY : wheelY);
+      ctx.fillStyle = linearGradient(ctx, 'tire|' + k + '|' + i,
+        0, wy - wheelH * 0.5, 0, wy + wheelH * 0.5,
+        [0, tireHi, 0.45, tire, 1, tireDeep]);
+      roundRect(ctx, wx - wheelW * 0.5, wy - wheelH * 0.5,
+        wheelW, wheelH, wheelH * 0.4);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(185,200,215,0.42)';
+      ctx.beginPath();
+      ctx.arc(wx, wy, Math.max(1, wheelH * 0.16), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 侧箱：车身两侧的暗色箱体，强化卡丁车轮廓
+    ctx.fillStyle = shade(bodyDark, -0.18);
+    roundRect(ctx, cx - w * 0.21, cy - h * 0.36, w * 0.42, h * 0.10, h * 0.05);
     ctx.fill();
-    roundRect(ctx, cx - wheelX - wheelW * 0.5, cy + wheelY - wheelH * 0.5,
-      wheelW, wheelH, wheelH * 0.4);
-    ctx.fill();
-    roundRect(ctx, cx + wheelX - wheelW * 0.5, cy - wheelY - wheelH * 0.5,
-      wheelW, wheelH, wheelH * 0.4);
-    ctx.fill();
-    roundRect(ctx, cx + wheelX - wheelW * 0.5, cy + wheelY - wheelH * 0.5,
-      wheelW, wheelH, wheelH * 0.4);
+    roundRect(ctx, cx - w * 0.21, cy + h * 0.26, w * 0.42, h * 0.10, h * 0.05);
     ctx.fill();
 
-    // 底盘与车身
-    ctx.fillStyle = palette.bodyDark;
+    // 底盘 + 主车体（上亮下暗）
+    ctx.fillStyle = shade(bodyDark, -0.36);
     roundRect(ctx, cx - w * 0.44, cy - h * 0.28, w * 0.88, h * 0.56, h * 0.20);
     ctx.fill();
-    ctx.fillStyle = palette.body;
+
+    ctx.fillStyle = linearGradient(ctx, 'body|' + k,
+      0, cy - h * 0.26, 0, cy + h * 0.26,
+      [0, bodyHi, 0.35, bodyLight, 0.72, body, 1, bodyShade]);
     roundRect(ctx, cx - w * 0.40, cy - h * 0.23, w * 0.70, h * 0.46, h * 0.18);
     ctx.fill();
+    ctx.strokeStyle = linearGradient(ctx, 'bodyEdge|' + k,
+      0, cy - h * 0.23, 0, cy + h * 0.23,
+      [0, 'rgba(255,255,255,0.50)',
+        0.6, 'rgba(255,255,255,0.05)',
+        1, 'rgba(0,0,0,0.35)']);
+    ctx.lineWidth = Math.max(1, w * 0.012);
+    roundRect(ctx, cx - w * 0.40, cy - h * 0.23, w * 0.70, h * 0.46, h * 0.18);
+    ctx.stroke();
 
-    // 车头板
-    ctx.fillStyle = palette.trim;
+    // 车头整流罩（前亮后暗）
     ctx.beginPath();
     ctx.moveTo(cx + w * 0.28, cy - h * 0.22);
     ctx.quadraticCurveTo(cx + w * 0.46, cy - h * 0.16, cx + w * 0.49, cy);
     ctx.quadraticCurveTo(cx + w * 0.46, cy + h * 0.16, cx + w * 0.28, cy + h * 0.22);
     ctx.closePath();
+    ctx.fillStyle = linearGradient(ctx, 'nose|' + k,
+      cx + w * 0.50, 0, cx + w * 0.26, 0,
+      [0, trimHi, 0.6, trim, 1, trimShade]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = Math.max(1, w * 0.010);
+    ctx.stroke();
+
+    // 中央脊线涂装（到整流罩根部截止）
+    ctx.fillStyle = linearGradient(ctx, 'ridge|' + k,
+      0, cy - h * 0.05, 0, cy + h * 0.05,
+      [0, bodyHi, 0.5, bodyLight, 1, bodyShade]);
+    roundRect(ctx, cx - w * 0.10, cy - h * 0.05, w * 0.36, h * 0.10, h * 0.05);
     ctx.fill();
 
-    // 头盔
-    ctx.fillStyle = palette.helmet;
+    // 车头拉花：收窄延伸到鼻尖
     ctx.beginPath();
-    ctx.arc(cx - w * 0.04, cy, h * 0.20, 0, Math.PI * 2);
+    ctx.moveTo(cx + w * 0.26, cy - h * 0.06);
+    ctx.quadraticCurveTo(cx + w * 0.42, cy - h * 0.045,
+      cx + w * 0.49, cy - h * 0.012);
+    ctx.lineTo(cx + w * 0.49, cy + h * 0.012);
+    ctx.quadraticCurveTo(cx + w * 0.42, cy + h * 0.045,
+      cx + w * 0.26, cy + h * 0.06);
+    ctx.closePath();
+    ctx.fillStyle = linearGradient(ctx, 'noseStripe|' + k,
+      cx + w * 0.26, 0, cx + w * 0.50, 0,
+      [0, body, 1, bodyLight]);
     ctx.fill();
-    ctx.fillStyle = palette.body;
-    roundRect(ctx, cx - w * 0.12, cy - h * 0.04, w * 0.16, h * 0.08, h * 0.04);
+
+    // 座舱：深色凹陷，衬托头盔
+    ctx.fillStyle = 'rgba(12,17,22,0.88)';
+    ctx.beginPath();
+    ctx.ellipse(cx - w * 0.03, cy, w * 0.145, h * 0.21, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 车手头盔：球面渐变 + 队色条纹 + 面罩
+    var hr = h * 0.175;
+    var hx = cx - w * 0.03;
+    ctx.fillStyle = radialGradient(ctx, 'helmet|' + k,
+      hx - hr * 0.30, cy - hr * 0.40, hr * 0.08, hr * 1.45,
+      [0, shade(helmet, 0.45), 0.55, helmet, 1, shade(helmet, -0.32)]);
+    ctx.beginPath();
+    ctx.arc(hx, cy, hr, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(hx, cy, hr, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = body;
+    roundRect(ctx, hx - hr, cy - h * 0.035, hr * 2, h * 0.07, h * 0.035);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(18,24,30,0.88)';
+    ctx.beginPath();
+    ctx.arc(hx, cy, hr, -Math.PI * 0.38, Math.PI * 0.38);
+    ctx.arc(hx, cy, hr * 0.58, Math.PI * 0.38, -Math.PI * 0.38, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 头顶高光
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.arc(hx - hr * 0.30, cy - hr * 0.40, Math.max(1, hr * 0.14),
+      0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();

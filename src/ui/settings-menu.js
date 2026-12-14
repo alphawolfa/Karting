@@ -17,8 +17,25 @@
 
   var TABS = [
     { id: 'game', label: '游戏' },
-    { id: 'access', label: '辅助' }
+    { id: 'access', label: '辅助' },
+    { id: 'keys', label: '按键' }
   ];
+
+  var KEYMAP_ITEMS = Kart.CONFIG.input.actions.map(function (action) {
+    return {
+      key: 'keybind',
+      action: action.id,
+      name: action.name,
+      desc: '点击后按下新按键，替换默认键',
+      type: 'keybind'
+    };
+  });
+  KEYMAP_ITEMS.push({
+    key: 'resetKeymap',
+    name: '恢复默认',
+    desc: '清除全部自定义键位',
+    type: 'reset'
+  });
 
   var GROUPS = {
     game: [
@@ -40,10 +57,19 @@
       { key: 'infiniteNitro', name: '无限氮气', desc: '氮气不消耗，按住即可持续加速' }
     ],
     access: [
+      {
+        key: 'view', name: '视角', desc: '跟随俯视 / 第一视角（画面随车头旋转）',
+        type: 'choice',
+        options: [
+          { value: 'follow', label: '跟随' },
+          { value: 'first', label: '第一视角' }
+        ]
+      },
       { key: 'leftHanded', name: '左手布局', desc: '转向 / 氮气 / 倒车 / 道具按钮左右镜像' },
       { key: 'haptics', name: '振动反馈', desc: '碰撞 / 导弹 / 过圈时短振（支持设备）' },
       { key: 'reducedMotion', name: '减少动态效果', desc: '关闭震屏、慢动作与出界暗角' }
-    ]
+    ],
+    keys: KEYMAP_ITEMS
   };
 
   function itemsFor(tab) {
@@ -70,8 +96,8 @@
     var bottomPad = Math.round(14 * scale);
     var fixedH = topH + hintGapTop + hintH + hintGapBtn + btnH + bottomPad;
     var availH = info.height - Math.round(16 * scale) - fixedH;
-    // 行高下限取 24：320/300 高的横屏上整张卡片仍能完整放下
-    var rowH = Math.max(Math.round(24 * scale),
+    // 行高下限取 20：按键页签有 7 行，320/300 高的横屏上整张卡片仍能完整放下
+    var rowH = Math.max(Math.round(20 * scale),
       Math.min(Math.round(50 * scale), Math.floor(availH / items.length)));
     var cardH = fixedH + items.length * rowH;
     var x = Math.round((info.width - cardW) * 0.5);
@@ -96,6 +122,7 @@
       var item = items[i];
       var row = {
         key: item.key,
+        action: item.action || null,
         name: item.name,
         desc: item.desc,
         type: item.type || 'switch',
@@ -106,7 +133,12 @@
       };
 
       if (item.type === 'choice') {
+        // 档位宽度按最长标签估算，避免「第一视角」这类长文案溢出
         var segW = Math.round(34 * scale);
+        for (var li = 0; li < item.options.length; li++) {
+          segW = Math.max(segW,
+            Math.round((item.options[li].label.length * 10 + 10) * scale));
+        }
         var segGap = Math.round(4 * scale);
         var segH = Math.round(22 * scale);
         var totalW = segW * item.options.length + segGap * (item.options.length - 1);
@@ -123,6 +155,16 @@
             h: segH
           });
         }
+      } else if (item.type === 'keybind') {
+        // 右侧按键胶囊：显示当前生效键位（默认 / 自定义）
+        var chipW = Math.round(78 * scale);
+        var chipH = Math.min(Math.round(20 * scale), Math.max(14, row.h - 6));
+        row.chip = {
+          x: row.x + row.w - chipW,
+          y: row.y + (row.h - chipH) * 0.5,
+          w: chipW,
+          h: chipH
+        };
       } else if (item.type === 'slider') {
         // 滑杆占右半边，左侧留给名称与说明
         var trackW = Math.round(row.w * 0.44);
@@ -206,6 +248,18 @@
     ctx.font = '600 ' + Math.round(10 * scale) + 'px ' + FONT;
     ctx.fillText(Math.round(ratio * 100) + '%',
       slider.trackX + slider.trackW, slider.percentY);
+  }
+
+  /** 某个动作当前生效的按键文案：自定义优先，否则展示默认键集合 */
+  function keyLabelFor(scene, action) {
+    var keymap = (scene.settings && scene.settings.keymap) || {};
+    if (keymap[action]) return Kart.InputController.keyName(keymap[action]);
+    var defaults = (Kart.CONFIG.input.defaults || {})[action] || [];
+    var names = [];
+    for (var i = 0; i < defaults.length; i++) {
+      names.push(Kart.InputController.keyName(defaults[i]));
+    }
+    return names.join('/') || '--';
   }
 
   var SettingsMenu = {
@@ -316,6 +370,39 @@
         } else if (row.slider) {
           drawSlider(ctx, row,
             typeof settings.volume === 'number' ? settings.volume : 0.5, scale);
+        } else if (row.action) {
+          // 按键页签：右侧显示当前生效键位，捕获中高亮等待输入
+          var capturing = scene.keyCapture === row.action;
+          var chip = row.chip;
+          roundRect(ctx, chip.x, chip.y, chip.w, chip.h, chip.h * 0.5);
+          ctx.fillStyle = capturing
+            ? '#7be0a8'
+            : 'rgba(233,245,238,0.10)';
+          ctx.fill();
+          if (!capturing) {
+            ctx.strokeStyle = 'rgba(233,245,238,0.24)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+          ctx.textAlign = 'center';
+          ctx.fillStyle = capturing ? '#062018' : 'rgba(233,245,238,0.88)';
+          ctx.font = '600 ' + Math.round(10 * scale) + 'px ' + FONT;
+          ctx.fillText(capturing ? '按下按键…' : keyLabelFor(scene, row.action),
+            chip.x + chip.w * 0.5, chip.y + chip.h * 0.5 + 0.5);
+          ctx.textAlign = 'left';
+        } else if (row.type === 'reset') {
+          var rw = Math.round(52 * scale);
+          var rh = Math.min(Math.round(20 * scale), Math.max(14, row.h - 6));
+          var rx = row.x + row.w - rw;
+          var ry = row.y + (row.h - rh) * 0.5;
+          roundRect(ctx, rx, ry, rw, rh, rh * 0.5);
+          ctx.fillStyle = 'rgba(239,123,106,0.18)';
+          ctx.fill();
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#ef9b8d';
+          ctx.font = '600 ' + Math.round(10 * scale) + 'px ' + FONT;
+          ctx.fillText('重置', rx + rw * 0.5, ry + rh * 0.5 + 0.5);
+          ctx.textAlign = 'left';
         } else {
           var on = !!settings[row.key];
           drawSwitch(ctx, row.x + row.w - swW, row.y + (row.h - swH) * 0.5,
@@ -334,8 +421,12 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(233,245,238,0.58)';
       ctx.font = '500 ' + Math.round(11 * scale) + 'px ' + FONT;
-      ctx.fillText('点击开关 / 档位 / 滑杆 · 点击空白处关闭',
-        info.width * 0.5, l.hintY);
+      var hintText = l.tab === 'keys'
+        ? (scene.keyCapture
+          ? '请按下要绑定的按键 · Esc 取消'
+          : '点击右侧键位后按下新键替换')
+        : '点击开关 / 档位 / 滑杆 · 点击空白处关闭';
+      ctx.fillText(hintText, info.width * 0.5, l.hintY);
 
       roundRect(ctx, l.close.x, l.close.y, l.close.w, l.close.h, l.close.h * 0.5);
       ctx.fillStyle = '#7be0a8';
@@ -387,6 +478,13 @@
               key: row.key,
               value: SettingsMenu.volumeFromX(info, tab, x)
             };
+          }
+          continue;
+        }
+        if (row.action) {
+          if (x >= row.x && x <= row.x + row.w &&
+            y >= row.y && y <= row.y + row.h) {
+            return { key: 'keycapture', action: row.action };
           }
           continue;
         }

@@ -20,7 +20,7 @@
     this.progress = opts.progress;
     this.track = opts.track;
 
-    // 设置项：跟着存档走（音效 / 障碍物 / 道具 / 无限氮气 / 模式 / AI 难度）
+    // 设置项：跟着存档走（音效 / 障碍物 / 道具 / 无限氮气 / 模式 / AI 难度 / 视角 / 按键）
     this.settings = (this.progress && this.progress.data && this.progress.data.settings) || {
       sound: true,
       volume: 0.5,
@@ -32,12 +32,19 @@
       leftHanded: false,
       mode: 'race',
       difficulty: 'easy',
-      kart: 'ember'
+      kart: 'ember',
+      view: 'follow',
+      keymap: {}
     };
     if (this.settings.mode !== 'time') this.settings.mode = 'race';
+    if (this.settings.view !== 'first') this.settings.view = 'follow';
+    if (!this.settings.keymap || typeof this.settings.keymap !== 'object') {
+      this.settings.keymap = {};
+    }
     if (!this.config.ai.difficulty[this.settings.difficulty]) {
       this.settings.difficulty = 'normal';
     }
+    this.keyCapture = null; // 设置面板正在等待新按键的动作 id（null = 未捕获）
     this.obstacles = this.track.obstacles;
 
     this.input = new Kart.InputController(opts.adapter, this.config, this.settings);
@@ -148,8 +155,14 @@
 
   RaceScene.prototype._applyViewport = function () {
     this.camera.setViewport(this.renderer.width, this.renderer.height);
+    // 第一视角使用独立的透视渲染，不走相机变换；相机只服务于跟随视角与回放
     this.camera.setViewHeight(this.config.camera.viewHeight);
     this.camera.shakeMaxOffset = this.config.effects.shake.maxOffset;
+  };
+
+  /** 当前是否为第一视角（驾驶员平视） */
+  RaceScene.prototype._isFirstPerson = function () {
+    return !!(this.settings && this.settings.view === 'first');
   };
 
   /** 按难度档案生成 3 台 AI（车身配色各不相同） */
@@ -206,6 +219,9 @@
         };
       }
       this.painter = cached.painter;
+      // 第一视角单独透视渲染：复用俯视绘制器生成的场景装饰物与主题
+      this.fpPainter = new Kart.FirstPersonPainter(track, this.config);
+      this.fpPainter.attach(cached.painter);
       this._frozenKey = null;
     }
 
@@ -258,6 +274,7 @@
     this.paused = false;
     this.helpOpen = false;
     this.settingsOpen = false;
+    this.keyCapture = null;
     this.achievementsOpen = false;
     this.garageOpen = false;
     this.lastResult = null;
@@ -342,6 +359,8 @@
     }
 
     this.camera.snapTo(this.player.x, this.player.y);
+    // 第一视角使用独立透视渲染，相机保持无旋转（回放 / 跟随共用）
+    this.camera.snapRotation(0);
     this._leadX = 0;
     this._leadY = 0;
   };
@@ -389,8 +408,69 @@
     this.settings[key] = value;
     if (this.progress) this.progress.setSetting(key, value);
     this._applySettings();
+    // 切换视角需要同步改相机纵向视野
+    if (key === 'view') this._applyViewport();
     // 打开音效时给一声确认反馈（关闭瞬间由点击音负责收尾）
     if (key === 'sound' && value) this.audio.ui();
+  };
+
+  /** 动作 id → 显示名（设置面板按键页签用） */
+  RaceScene.prototype._actionName = function (id) {
+    var actions = this.config.input.actions;
+    for (var i = 0; i < actions.length; i++) {
+      if (actions[i].id === id) return actions[i].name;
+    }
+    return id;
+  };
+
+  /**
+   * 绑定自定义按键：写入设置并持久化。
+   * 同一按键已分配给其它动作时，先清掉旧绑定（该动作恢复默认键）。
+   */
+  RaceScene.prototype._bindKey = function (action, code) {
+    if (!Kart.InputController.isBindableCode(code)) {
+      if (this.adapter && this.adapter.showToast) {
+        this.adapter.showToast('该按键不可用，请换一个');
+      }
+      return;
+    }
+    var keymap = this.settings.keymap;
+    var defaults = this.config.input.defaults;
+    for (var id in defaults) {
+      if (!Object.prototype.hasOwnProperty.call(defaults, id)) continue;
+      if (id === action) continue;
+      // 其它动作的自定义键：直接让位（该动作恢复默认）
+      if (keymap[id] === code) {
+        keymap[id] = null;
+        continue;
+      }
+      // 其它动作的默认键：拒绝，避免一个按键同时触发两个动作
+      if (!keymap[id] && defaults[id].indexOf(code) >= 0) {
+        if (this.adapter && this.adapter.showToast) {
+          this.adapter.showToast('该按键已被「' + this._actionName(id) + '」使用');
+        }
+        return;
+      }
+    }
+    keymap[action] = code;
+    this.keyCapture = null;
+    if (this.progress) this.progress.setSetting('keymap', keymap);
+    this.audio.ui();
+    if (this.adapter && this.adapter.showToast) {
+      this.adapter.showToast('「' + this._actionName(action) + '」已绑定 ' +
+        Kart.InputController.keyName(code));
+    }
+  };
+
+  /** 恢复默认键位 */
+  RaceScene.prototype._resetKeymap = function () {
+    this.keyCapture = null;
+    this.settings.keymap = {};
+    if (this.progress) this.progress.setSetting('keymap', this.settings.keymap);
+    this.audio.ui();
+    if (this.adapter && this.adapter.showToast) {
+      this.adapter.showToast('已恢复默认按键');
+    }
   };
 
   /**
@@ -449,6 +529,12 @@
    * 说明/设置遮罩打开时先关遮罩；结算面板与赛道加载期间不响应，避免遮罩挡住按钮。
    */
   RaceScene.prototype.togglePause = function () {
+    // 设置面板正在等待新按键：Esc / P 只取消捕获，不关闭面板
+    if (this.keyCapture) {
+      this.keyCapture = null;
+      this.audio.ui();
+      return;
+    }
     if (this.replay) {
       this.endReplay();
       return;
@@ -517,6 +603,13 @@
    * 其它状态不拦截，保持原有比赛按键。
    */
   RaceScene.prototype._onKey = function (code) {
+    // 设置面板按键页签：等待用户按下新键；Esc / P 取消（由 togglePause 处理）
+    if (this.settingsOpen && this.keyCapture) {
+      if (code === 'Escape' || code === 'KeyP') return;
+      this._bindKey(this.keyCapture, code);
+      return;
+    }
+
     // 车库面板：方向键切换焦点，Enter 使用；Esc / P 交给 togglePause 关闭
     if (this.garageOpen) {
       var karts = Kart.Garage.list;
@@ -698,10 +791,19 @@
       if (hit && hit.tab) {
         this.audio.ui();
         this.settingsTab = hit.tab;
+        this.keyCapture = null;   // 切页签放弃未完成的按键捕获
         this._tapFxAt(x, y);
       } else if (hit && hit.key === 'volume' && typeof hit.value === 'number') {
         this._volumeDragging = true;
         this._setVolume(hit.value, false);
+        this._tapFxAt(x, y);
+      } else if (hit && hit.action) {
+        // 按键页签：进入捕获状态，等待下一次按键
+        this.audio.ui();
+        this.keyCapture = hit.action;
+        this._tapFxAt(x, y);
+      } else if (hit && hit.key === 'resetKeymap') {
+        this._resetKeymap();
         this._tapFxAt(x, y);
       } else if (hit && hit.key) {
         this.audio.ui();
@@ -711,13 +813,17 @@
       } else if (hit && hit.close) {
         this.audio.ui();
         this.settingsOpen = false;
+        this.keyCapture = null;
         this._tapFxAt(x, y);
       } else if (x >= 0) {
         // 点卡片内空白不关闭（档位文字等非按钮区域），点卡片外才关闭
         var sl = Kart.SettingsMenu.layout(info, this.settingsTab || 'game');
         var inside = x >= sl.x && x <= sl.x + sl.cardW &&
           y >= sl.y && y <= sl.y + sl.cardH;
-        if (!inside) this.settingsOpen = false;
+        if (!inside) {
+          this.settingsOpen = false;
+          this.keyCapture = null;
+        }
         this._tapFxAt(x, y);
       }
       return;
@@ -1268,6 +1374,9 @@
 
     var first = player.sampleAt(0, pose);
     if (first) this.camera.snapTo(first.x, first.y);
+    // 回放使用固定俯视构图：清掉第一视角残留的旋转，并恢复跟随视野
+    this.camera.snapRotation(0);
+    this.camera.setViewHeight(this.config.camera.viewHeight);
   };
 
   /** 退出回放：回到结算面板 */
@@ -1623,7 +1732,7 @@
     this._vibrate(30);
   };
 
-  /** 相机跟随：朝速度方向前视一点，让高速时能提前看到弯道 */
+  /** 相机跟随：跟随视角朝速度方向前视；第一视角随车头旋转并前移 */
   RaceScene.prototype._followPlayer = function (dt) {
     var cfg = this.config.camera;
     var player = this.player;
@@ -1695,6 +1804,9 @@
       this.settings.leftHanded ? 1 : 0,
       this.settings.mode || '',
       this.menuMode || '',
+      this.settings.view || '',
+      JSON.stringify(this.settings.keymap || {}),
+      this.keyCapture || '',
       // 方向键切换赛道时焦点变化必须触发重绘，否则高亮框停留在旧卡片
       this.menuFocus,
       this.mode,
@@ -1802,30 +1914,40 @@
     this._updateGhostPose();
     renderer.beginFrame();
 
-    // 世界层
-    this.painter.draw(ctx, this.camera, alpha);
-    ctx.save();
-    this.camera.applyTransform(ctx, alpha);
-    this.skidMarks.draw(ctx);
+    var firstPerson = this._isFirstPerson();
 
-    // 计时赛幽灵：画在胎痕之上、粒子与实车之下
-    if (this.ghostPose) {
-      this._ghostView.pose = this.ghostPose;
-      Kart.KartPainter.draw(ctx, this._ghostView, this.config, alpha, {
-        ghost: true,
-        ghostAlpha: this._ghostAlpha
+    if (firstPerson) {
+      /* ---- 第一视角：平视透视渲染（天空 / 地平线 / 近大远小） ---- */
+      this.fpPainter.draw(ctx, this, alpha, {
+        width: renderer.width,
+        height: renderer.height
       });
-    }
+    } else {
+      // 世界层
+      this.painter.draw(ctx, this.camera, alpha);
+      ctx.save();
+      this.camera.applyTransform(ctx, alpha);
+      this.skidMarks.draw(ctx);
 
-    this.particles.draw(ctx);
-    this._drawRings(ctx);
-    Kart.ItemPainter.drawBoxes(ctx, this.itemSystem, this.config);
-    Kart.ObstaclePainter.draw(ctx, this.obstacles, this.config);
-    for (var i = 0; i < this.karts.length; i++) {
-      Kart.KartPainter.draw(ctx, this.karts[i], this.config, alpha);
+      // 计时赛幽灵：画在胎痕之上、粒子与实车之下
+      if (this.ghostPose) {
+        this._ghostView.pose = this.ghostPose;
+        Kart.KartPainter.draw(ctx, this._ghostView, this.config, alpha, {
+          ghost: true,
+          ghostAlpha: this._ghostAlpha
+        });
+      }
+
+      this.particles.draw(ctx);
+      this._drawRings(ctx);
+      Kart.ItemPainter.drawBoxes(ctx, this.itemSystem, this.config);
+      Kart.ObstaclePainter.draw(ctx, this.obstacles, this.config);
+      for (var i = 0; i < this.karts.length; i++) {
+        Kart.KartPainter.draw(ctx, this.karts[i], this.config, alpha);
+      }
+      Kart.ItemPainter.drawEffects(ctx, this.itemSystem, this.karts, this.config);
+      ctx.restore();
     }
-    Kart.ItemPainter.drawEffects(ctx, this.itemSystem, this.karts, this.config);
-    ctx.restore();
 
     // 屏幕层
     var info = {
@@ -1834,6 +1956,10 @@
       height: renderer.height,
       alpha: alpha
     };
+    // 第一视角：底部座舱遮罩（在 HUD 与触控按键之下，不遮挡操作）
+    if (firstPerson && !this.showResults) {
+      Kart.HUD.drawCockpit(ctx, this, info);
+    }
     Kart.HUD.draw(ctx, this, info);
     Kart.Minimap.draw(ctx, this, info);
     Kart.HUD.drawCountdown(ctx, this, info);

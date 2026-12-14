@@ -112,6 +112,22 @@
       file: 'src/track/data/lava-abyss.js'
     },
     {
+      id: 'snow-peak',
+      name: '冰雪世界',
+      laps: 2,
+      difficulty: '专家',
+      free: true,
+      file: 'src/track/data/snow-peak.js'
+    },
+    {
+      id: 'flame-mountain',
+      name: '火焰山',
+      laps: 3,
+      difficulty: '极限',
+      free: true,
+      file: 'src/track/data/flame-mountain.js'
+    },
+    {
       id: 'rookie-yard',
       name: '新手训练场',
       laps: 2,
@@ -136,6 +152,8 @@
   var TRACK_MENU_ORDER = [
     'rookie-yard',
     'breeze-loop',
+    'snow-peak',
+    'flame-mountain',
     'sunset-ring',
     'canyon-loop',
     'neon-grid',

@@ -52,7 +52,19 @@
       followLead: 0.05,       // 前视时间（秒）：朝速度方向提前量，速度越快看得越远
       maxLead: 2,             // 前视距离上限（米）：过大会让镜头随速度方向甩动
       leadResponse: 4.5,      // 前视向量平滑（1/s）：越小前视点变化越缓，镜头越稳
-      followSmoothing: 14     // 跟随平滑系数（1/s），越大越硬跟
+      followSmoothing: 14,    // 跟随平滑系数（1/s），越大越硬跟
+
+      // 第一视角（驾驶员平视）：单独的透视投影渲染，眼睛位于驾驶座、视线水平朝前
+      firstPerson: {
+        eyeHeight: 1.05,      // 驾驶员眼高（米）：决定地平线下方地面的展开速度
+        horizon: 0.46,        // 地平线所在屏幕高度比例（0=顶部，1=底部）
+        fovY: 70,             // 垂直视场角（度）：越大画面越开阔（16:9 下水平视场约 97°）
+        near: 0.9,            // 近裁剪距离（米）：更近的几何会被裁掉（由座舱遮挡）
+        far: 150,             // 最远绘制距离（米）
+        propFar: 120,         // 装饰物最远绘制距离（米）
+        cockpitRatio: 0.22,   // 底部座舱遮罩高度占屏幕比例（引擎盖 + 仪表台）
+        minCockpit: 76        // 座舱遮罩最小高度（CSS px）
+      }
     },
 
     /* ---------------- 车辆物理（全部可调，逻辑层不写死） ---------------- */
@@ -65,8 +77,8 @@
       steerResponse: 16,      // 转向响应（1/s）：越大打舵越"脆"，越小越"肉"
       grip: 18,               // 横向抓地力（1/s）：横向速度衰减系数，越大越稳、越小越滑
       brake: 28,              // 制动减速度（m/s²），AI 弯前减速用
-      bodyLength: 3.6,        // 车身长（米），渲染与碰撞用
-      bodyWidth: 2.0,         // 车身宽（米）
+      bodyLength: 5.4,        // 车身长（米），渲染与碰撞用（相对初版放大 50%）
+      bodyWidth: 3.0,         // 车身宽（米）
 
       // 倒车：按住倒车键低速后退，用于卡住/掉头后脱困
       reverse: {
@@ -192,7 +204,7 @@
       grid: {
         rowStart: 4.5,        // 第一排距起终点线（米）
         rowGap: 4.2,          // 排间距（米）
-        laneGap: 2.4,         // 左右车道偏移（米）
+        laneGap: 3.2,         // 左右车道偏移（米）：车身加宽后同步拉开，避免发车网格重叠
         columnStagger: 0.9    // 同一排左右车的错位（米），避免并排造成名次抖动
       },
       // 起步加速（Rocket Start）：倒计时最后一段时间内按下漂移键，GO 瞬间获得加速
@@ -368,6 +380,28 @@
       }
     },
 
+    /* ---------------- 键盘默认键位（可在 设置 → 按键 中自定义） ---------------- */
+    input: {
+      // 每个动作的默认按键集合（KeyboardEvent.code）；自定义后该动作只使用自定义键
+      defaults: {
+        left: ['ArrowLeft', 'KeyA'],
+        right: ['ArrowRight', 'KeyD'],
+        drift: ['ArrowDown'],
+        nitro: ['Space', 'ArrowUp', 'KeyW'],
+        reverse: ['KeyS'],
+        item: ['KeyE']
+      },
+      // 设置面板按键页签的展示顺序与名称
+      actions: [
+        { id: 'left', name: '左转' },
+        { id: 'right', name: '右转' },
+        { id: 'drift', name: '漂移' },
+        { id: 'nitro', name: '氮气' },
+        { id: 'reverse', name: '倒车' },
+        { id: 'item', name: '道具' }
+      ]
+    },
+
     /* ---------------- 触控 UI ---------------- */
     ui: {
       steerButton: {
@@ -425,6 +459,20 @@
         centerDash: 'rgba(255,255,255,0.09)',
         startLight: '#f0ece3',  // 起终点格子亮色
         startDark: '#161b21'    // 起终点格子暗色
+      },
+      // 第一视角天空（按赛道主题）：[顶部色, 地平线雾色]
+      fpSky: {
+        default: ['#3f637d', '#a9c0c8'],
+        sunset: ['#3a4a63', '#d99a6c'],
+        canyon: ['#4a6d8c', '#c7a77e'],
+        neon: ['#0b1020', '#2a3350'],
+        cliff: ['#4a6a80', '#9fb8c4'],
+        ridge: ['#4d6a78', '#aebfb4'],
+        lava: ['#1a0f0e', '#5a2a1e'],
+        yard: ['#5d7484', '#b9c2c4'],
+        meadow: ['#4f7aa0', '#c3d8cf'],
+        snow: ['#8fb3d1', '#e9f2f8'],
+        flame: ['#241311', '#6b2f1c']
       },
       // 粒子配色（与 effects.particles 对应）
       effects: {
@@ -812,6 +860,78 @@
               { kind: 'bush', count: 24, mode: 'scatter', size: [0.8, 1.5], palette: ['#35502a', '#415c2f'] },
               { kind: 'flower', count: 28, mode: 'scatter', size: [0.8, 1.6], palette: ['#f2d14e', '#e86a6a', '#e7e7f0', '#b07ae0'] },
               { kind: 'rock', count: 6, mode: 'scatter', size: [0.7, 1.4], palette: ['#6f6e62', '#7e7c6c'] }
+            ]
+          },
+
+          // 冰雪世界：雪原冰湖（雪松 / 冰岩 / 冻湖 / 飘雪薄雾）
+          snow: {
+            road: '#4a525c',
+            grade: 'rgba(160,200,255,0.07)',
+            shadow: 'rgba(40,60,90,0.20)',
+            shadowOffset: [1.6, 2.0],
+            ground: {
+              base: '#d9e5ef',
+              stripes: { color: '#d2dfea', width: 14 },
+              patches: {
+                count: 46, radius: [4, 11],
+                colors: ['rgba(178,203,229,0.32)', 'rgba(255,255,255,0.45)']
+              },
+              speckles: {
+                count: 180, size: [0.08, 0.22],
+                colors: ['rgba(255,255,255,0.70)', 'rgba(150,180,210,0.35)']
+              },
+              haze: { count: 14, radius: [18, 40], color: 'rgba(255,255,255,0.10)' },
+              ponds: {
+                count: 3, radius: [5, 9],
+                colors: { water: '#a6cfe2', shallow: '#d2ebf5', rim: 'rgba(255,255,255,0.6)' }
+              }
+            },
+            props: [
+              { kind: 'pine', count: 70, mode: 'scatter', size: [2.4, 4.4], palette: ['#254236', '#2e5142', '#375f4b'] },
+              { kind: 'pine', count: 110, mode: 'along', offset: [11.5, 24], size: [2.4, 4.4], minGap: 5, palette: ['#254236', '#2e5142', '#375f4b'] },
+              { kind: 'rock', count: 24, mode: 'scatter', size: [1.0, 2.8], palette: ['#8fa2b4', '#a4b6c6', '#7d8fa1'] },
+              { kind: 'rock', count: 20, mode: 'along', offset: [10.5, 18], size: [1.0, 2.6], minGap: 12, palette: ['#8fa2b4', '#a4b6c6', '#7d8fa1'] },
+              { kind: 'mesa', count: 8, mode: 'scatter', size: [5, 10], palette: ['#b7c9d8', '#c6d6e2'] },
+              { kind: 'bush', count: 16, mode: 'scatter', size: [0.8, 1.4], palette: ['#9db4c6', '#b3c7d6'] }
+            ]
+          },
+
+          // 火焰山：焦黑火山岩（熔岩池 / 发光裂缝 / 枯木 / 熔岩渗流）
+          flame: {
+            road: '#2f2724',
+            grade: 'rgba(255,90,30,0.08)',
+            shadow: 'rgba(0,0,0,0.42)',
+            shadowOffset: [1.5, 2.0],
+            ground: {
+              base: '#2a1d18',
+              patches: {
+                count: 44, radius: [3, 9],
+                colors: ['rgba(120,50,25,0.25)', 'rgba(255,110,30,0.08)']
+              },
+              speckles: {
+                count: 240, size: [0.08, 0.22],
+                colors: ['rgba(255,120,40,0.30)', 'rgba(255,220,150,0.18)']
+              },
+              cracks: {
+                count: 26, segments: [4, 8], step: [7, 17],
+                colors: [
+                  { width: 3.0, color: 'rgba(255,80,20,0.16)' },
+                  { width: 1.4, color: 'rgba(255,120,30,0.50)' },
+                  { width: 0.4, color: 'rgba(255,220,140,0.90)' }
+                ]
+              },
+              pools: {
+                count: 8, radius: [4, 8],
+                glow: 'rgba(255,110,30,0.15)',
+                colors: { crust: '#241411', deep: '#d43a10', mid: '#ff8a2a', core: '#ffd97a' }
+              }
+            },
+            props: [
+              { kind: 'rock', count: 34, mode: 'scatter', size: [1.2, 3.4], palette: ['#3a2f29', '#483a31', '#5a463a'] },
+              { kind: 'rock', count: 24, mode: 'along', offset: [11, 20], size: [1.2, 3.0], minGap: 12, palette: ['#3a2f29', '#483a31', '#5a463a'] },
+              { kind: 'lavaSeep', count: 24, mode: 'along', offset: [9.5, 15], size: [1.4, 2.8], minGap: 10, palette: ['#ff7a1c'] },
+              { kind: 'deadTree', count: 10, mode: 'scatter', size: [1.4, 2.4], palette: ['#3a2b22'] },
+              { kind: 'deadTree', count: 8, mode: 'along', offset: [12, 22], size: [1.4, 2.4], minGap: 20, palette: ['#3a2b22'] }
             ]
           }
         }

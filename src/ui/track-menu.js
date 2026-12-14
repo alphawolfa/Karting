@@ -45,9 +45,11 @@
       Math.round(210 * scale),
       Math.floor((info.width - gap * (cols + 1)) / cols)
     );
-    // 多行时按行数压缩卡高，保证整组卡片完整可见
+    // 多行时按行数压缩卡高，保证整组卡片完整可见；
+    // 10 条赛道在矮屏上会排到 3 行，下限同步收紧避免压住底部提示
     var availH = info.height - contentTop - Math.round(34 * scale);
-    var cardH = Math.max(Math.round(60 * scale), Math.min(
+    var minCardH = rows > 2 ? Math.round(54 * scale) : Math.round(60 * scale);
+    var cardH = Math.max(minCardH, Math.min(
       Math.round(196 * scale),
       Math.floor((availH - gap * (rows - 1)) / rows)
     ));
@@ -92,7 +94,9 @@
       garage: garage,
       scale: scale,
       titleY: titleY,
-      hintY: startY + totalH + Math.round(24 * scale)
+      // 底部提示不能在极矮屏上被推出画面
+      hintY: Math.min(startY + totalH + Math.round(24 * scale),
+        info.height - Math.round(10 * scale))
     };
   }
 

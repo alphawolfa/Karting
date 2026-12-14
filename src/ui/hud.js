@@ -52,6 +52,9 @@
   // 出界暗角（按尺寸缓存，避免每帧重建渐变）
   var vignette = { w: 0, h: 0, gradient: null };
 
+  // 第一视角座舱渐变（按尺寸缓存，避免每帧重建）
+  var cockpitGradient = { w: 0, h: 0, y: 0, gradient: null };
+
   function drawOffTrackVignette(ctx, w, h, intensity) {
     if (vignette.w !== w || vignette.h !== h) {
       var cx = w * 0.5;
@@ -165,21 +168,40 @@
     return hit(topHitRect(rect, info), x, y);
   }
 
-  /** 操作说明内容：[操作, 手机 / 桌面按键] */
-  var HELP_ROWS = [
-    ['转向', '屏幕左/右半区　·　← → 或 A D'],
-    ['自动油门', '无需按住加速键 · 车辆持续给油'],
-    ['漂移', '按住底部「漂移」　·　↓（越久越强，松手加速）'],
-    ['起步加速', '倒计时最后 1 秒按住漂移键'],
-    ['氮气', '按住右下「氮气」　·　空格 / W / ↑'],
-    ['倒车', '按住左下「倒车」　·　S（可减速 / 掉头）'],
-    ['道具', '拾取后点「道具」　·　E（最多存 2 个）'],
-    ['暂停', '左上「暂停」　·　Esc / P'],
-    ['重开', '暂停菜单「重来」　·　R（随时重开）'],
-    ['换赛道', '左上「赛道」　·　面板内方向键选择、Enter 开赛'],
-    ['车库', '赛道面板「车库」　·　暂停菜单「车库」'],
-    ['设置', '音效 / 音量 / 难度 / 辅助选项']
-  ];
+  /** 操作说明内容：[操作, 手机 / 桌面按键]（桌面按键按当前自定义键位动态生成） */
+  var HELP_ROW_COUNT = 12;
+
+  function actionLabel(scene, action) {
+    var keymap = (scene && scene.settings && scene.settings.keymap) || {};
+    if (keymap[action]) return Kart.InputController.keyName(keymap[action]);
+    var defaults = (Kart.CONFIG.input.defaults || {})[action] || [];
+    var names = [];
+    for (var i = 0; i < defaults.length; i++) {
+      names.push(Kart.InputController.keyName(defaults[i]));
+    }
+    return names.join(' / ') || '--';
+  }
+
+  function helpRows(scene) {
+    return [
+      ['转向', '屏幕左/右半区　·　' + actionLabel(scene, 'left') +
+        ' / ' + actionLabel(scene, 'right')],
+      ['自动油门', '无需按住加速键 · 车辆持续给油'],
+      ['漂移', '按住底部「漂移」　·　' + actionLabel(scene, 'drift') +
+        '（越久越强，松手加速）'],
+      ['起步加速', '倒计时最后 1 秒按住漂移键'],
+      ['氮气', '按住右下「氮气」　·　' + actionLabel(scene, 'nitro')],
+      ['倒车', '按住左下「倒车」　·　' + actionLabel(scene, 'reverse') +
+        '（可减速 / 掉头）'],
+      ['道具', '拾取后点「道具」　·　' + actionLabel(scene, 'item') +
+        '（最多存 2 个）'],
+      ['视角 / 设置', '设置面板：视角（跟随 / 第一视角）、按键、音效与难度'],
+      ['暂停', '左上「暂停」　·　Esc / P'],
+      ['重开', '暂停菜单「重来」　·　R（随时重开）'],
+      ['换赛道', '左上「赛道」　·　面板内方向键选择、Enter 开赛'],
+      ['车库', '赛道面板「车库」　·　暂停菜单「车库」']
+    ];
+  }
 
   // 奖牌等级：1 金 / 2 银 / 3 铜
   var MEDALS = {
@@ -194,13 +216,13 @@
     var inset = Math.round(18 * scale);
     // 行高自适应：行数较多或屏幕较矮时压缩，保证整张卡片始终完整可见
     var fitRowH = Math.floor((info.height - Math.round(170 * scale)) /
-      HELP_ROWS.length);
+      HELP_ROW_COUNT);
     var rowH = Math.max(Math.round(14 * scale),
       Math.min(Math.round(25 * scale), fitRowH));
     var btnW = Math.round(120 * scale);
     var btnH = Math.round(32 * scale);
     var cardW = Math.min(info.width - Math.round(32 * scale), Math.round(430 * scale));
-    var cardH = Math.round(54 * scale) + HELP_ROWS.length * rowH +
+    var cardH = Math.round(54 * scale) + HELP_ROW_COUNT * rowH +
       Math.round(44 * scale) + btnH + Math.round(18 * scale);
     var x = Math.round((info.width - cardW) * 0.5);
     var y = Math.round((info.height - cardH) * 0.5);
@@ -216,7 +238,7 @@
       rowH: rowH,
       firstRowY: firstRowY,
       labelW: Math.round(54 * scale),
-      hintY: firstRowY + HELP_ROWS.length * rowH + Math.round(12 * scale),
+      hintY: firstRowY + HELP_ROW_COUNT * rowH + Math.round(12 * scale),
       close: {
         x: Math.round((info.width - btnW) * 0.5),
         y: y + cardH - btnH - Math.round(16 * scale),
@@ -560,10 +582,17 @@
         var warn = scene.missileWarning;
         var nowMs = scene.adapter ? scene.adapter.now() : 0;
         var pulse = 0.6 + 0.4 * Math.abs(Math.sin(nowMs * 0.011));
-        var playerScreen = scene.camera.worldToScreen(player.x, player.y, {});
-        var ringR = Math.min(width, height) * 0.17;
-        var arrowX = playerScreen.x + Math.cos(warn.angle) * ringR;
-        var arrowY = playerScreen.y + Math.sin(warn.angle) * ringR;
+        var firstPerson = scene._isFirstPerson && scene._isFirstPerson();
+        var playerScreen = firstPerson
+          ? { x: width * 0.5, y: height * 0.62 }
+          : scene.camera.worldToScreen(player.x, player.y, {});
+        var ringR = Math.min(width, height) * (firstPerson ? 0.14 : 0.17);
+        // 跟随视角按相机旋转修正；驾驶员视角按「导弹相对车头的方位」换算到屏幕
+        var warnAngle = firstPerson
+          ? warn.angle - player.angle - Math.PI * 0.5
+          : warn.angle + (scene.camera ? (scene.camera.rotation || 0) : 0);
+        var arrowX = playerScreen.x + Math.cos(warnAngle) * ringR;
+        var arrowY = playerScreen.y + Math.sin(warnAngle) * ringR;
 
         ctx.save();
         ctx.globalAlpha = pulse * 0.55;
@@ -575,7 +604,7 @@
 
         ctx.globalAlpha = pulse;
         ctx.translate(arrowX, arrowY);
-        ctx.rotate(warn.angle);
+        ctx.rotate(warnAngle);
         ctx.beginPath();
         ctx.moveTo(9 * scale, 0);
         ctx.lineTo(-6 * scale, -7 * scale);
@@ -893,14 +922,15 @@
       var labelFont = '600 ' + Math.round(11 * scale) + 'px ' + FONT;
       var valueFont = '500 ' + Math.round(11 * scale) + 'px ' + FONT;
       ctx.textAlign = 'left';
-      for (var i = 0; i < HELP_ROWS.length; i++) {
+      var rows = helpRows(scene);
+      for (var i = 0; i < rows.length; i++) {
         var rowY = l.firstRowY + i * l.rowH;
         ctx.fillStyle = 'rgba(233,245,238,0.55)';
         ctx.font = labelFont;
-        ctx.fillText(HELP_ROWS[i][0], l.x + l.inset, rowY);
+        ctx.fillText(rows[i][0], l.x + l.inset, rowY);
         ctx.fillStyle = '#e9f5ee';
         ctx.font = valueFont;
-        ctx.fillText(HELP_ROWS[i][1], l.x + l.inset + l.labelW, rowY);
+        ctx.fillText(rows[i][1], l.x + l.inset + l.labelW, rowY);
       }
 
       ctx.textAlign = 'center';
@@ -913,6 +943,122 @@
       ctx.fillText(hint, info.width * 0.5, l.hintY);
 
       drawButton(ctx, l.close, '知道了', true, scale);
+      ctx.restore();
+    },
+
+    /** 驾驶员视角：引擎盖 + 仪表台 + 方向盘（屏幕空间，绘制在 HUD 与触控键之下） */
+    drawCockpit: function (ctx, scene, info) {
+      var scale = Kart.Draw.uiScale(info);
+      var cfg = scene.config.camera.firstPerson;
+      var h = Math.max(Math.round(cfg.minCockpit * scale),
+        Math.round(info.height * cfg.cockpitRatio));
+      var w = info.width;
+      var bottom = info.height;
+      var y = bottom - h;          // 座舱遮罩顶部（引擎盖上缘附近）
+      var dashTop = y + h * 0.50;  // 仪表台前缘
+
+      var palette = (scene.player && scene.player.palette) || {};
+      var body = palette.body || scene.config.render.kart.body;
+      var bodyDark = palette.bodyDark || scene.config.render.kart.bodyDark;
+
+      ctx.save();
+
+      /* 1) 引擎盖：从驾驶员前方展开，中心略高出两侧，形成车头脊线 */
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.05, bottom);
+      ctx.lineTo(w * 0.09, y + h * 0.20);
+      ctx.quadraticCurveTo(w * 0.5, y - h * 0.06, w * 0.91, y + h * 0.20);
+      ctx.lineTo(w * 1.05, bottom);
+      ctx.closePath();
+      ctx.fillStyle = body;
+      ctx.fill();
+
+      // 两侧翼子板暗部：让引擎盖有向前方延伸的弧度
+      ctx.fillStyle = 'rgba(0,0,0,0.20)';
+      ctx.beginPath();
+      ctx.moveTo(0, bottom);
+      ctx.lineTo(w * 0.09, y + h * 0.20);
+      ctx.quadraticCurveTo(w * 0.13, y + h * 0.30, w * 0.20, bottom);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(w, bottom);
+      ctx.lineTo(w * 0.91, y + h * 0.20);
+      ctx.quadraticCurveTo(w * 0.87, y + h * 0.30, w * 0.80, bottom);
+      ctx.closePath();
+      ctx.fill();
+
+      // 车头脊线高光
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = Math.max(1, 2.2 * scale);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.09, y + h * 0.20);
+      ctx.quadraticCurveTo(w * 0.5, y - h * 0.06, w * 0.91, y + h * 0.20);
+      ctx.stroke();
+
+      /* 2) 仪表台：遮罩下半部分，深色面板（挡风下沿之内） */
+      ctx.beginPath();
+      ctx.moveTo(0, bottom);
+      ctx.lineTo(0, dashTop + h * 0.10);
+      ctx.quadraticCurveTo(w * 0.5, dashTop - h * 0.14, w, dashTop + h * 0.10);
+      ctx.lineTo(w, bottom);
+      ctx.closePath();
+      if (cockpitGradient.w !== w || cockpitGradient.h !== bottom ||
+        cockpitGradient.y !== dashTop) {
+        var g = ctx.createLinearGradient(0, dashTop, 0, bottom);
+        g.addColorStop(0, 'rgba(14,20,18,0.88)');
+        g.addColorStop(0.45, 'rgba(8,13,11,0.94)');
+        g.addColorStop(1, 'rgba(3,7,6,0.98)');
+        cockpitGradient.w = w;
+        cockpitGradient.h = bottom;
+        cockpitGradient.y = dashTop;
+        cockpitGradient.gradient = g;
+      }
+      ctx.fillStyle = cockpitGradient.gradient;
+      ctx.fill();
+
+      // 引擎盖上缘包边：让车头轮廓从路面中分离出来
+      ctx.strokeStyle = 'rgba(6,10,12,0.92)';
+      ctx.lineWidth = Math.max(2, h * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.09, y + h * 0.20);
+      ctx.quadraticCurveTo(w * 0.5, y - h * 0.06, w * 0.91, y + h * 0.20);
+      ctx.stroke();
+
+      /* 3) 方向盘：位于驾驶员正前方，上缘露出仪表台，随转向摆动 */
+      var steer = scene.input ? scene.input.steer : 0;
+      var R = Math.min(w * 0.115, h * 0.78);
+      var cx = w * 0.5;
+      var cy = bottom + h * 0.22;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(steer * 0.42);
+
+      // 轮圈
+      ctx.strokeStyle = 'rgba(16,20,24,0.97)';
+      ctx.lineWidth = Math.max(5, R * 0.19);
+      ctx.beginPath();
+      ctx.arc(0, 0, R, Math.PI * 1.04, Math.PI * 1.96);
+      ctx.stroke();
+
+      // 左右轮辐 + 中心毂（毂用车身暗色，与车辆涂装呼应）
+      ctx.lineWidth = Math.max(3, R * 0.11);
+      ctx.beginPath();
+      ctx.moveTo(-R * 0.86, -R * 0.22);
+      ctx.lineTo(-R * 0.24, -R * 0.22);
+      ctx.moveTo(R * 0.24, -R * 0.22);
+      ctx.lineTo(R * 0.86, -R * 0.22);
+      ctx.stroke();
+
+      ctx.fillStyle = bodyDark;
+      ctx.beginPath();
+      ctx.arc(0, -R * 0.22, R * 0.20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = Math.max(1, R * 0.03);
+      ctx.stroke();
+      ctx.restore();
+
       ctx.restore();
     },
 

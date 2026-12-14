@@ -58,7 +58,9 @@
         leftHanded: false,    // 左手布局：所有触控按钮左右镜像
         mode: 'race',         // 比赛模式：race=竞速赛 / time=计时赛
         difficulty: 'easy',   // AI 难度：新档默认简单，熟悉后再调高
-        kart: 'ember'         // 当前选中的车辆（见 config.garage）
+        kart: 'ember',        // 当前选中的车辆（见 config.garage）
+        view: 'follow',       // 视角：follow=跟随俯视 / first=第一视角
+        keymap: {}            // 自定义键位：动作 id → KeyboardEvent.code（空 = 默认）
       },
       // 累计统计（成就与统计页使用）
       stats: {
@@ -148,6 +150,20 @@
       if (typeof saved.settings.kart === 'string' &&
         Kart.Garage.get(saved.settings.kart)) {
         data.settings.kart = saved.settings.kart;
+      }
+      if (saved.settings.view === 'follow' || saved.settings.view === 'first') {
+        data.settings.view = saved.settings.view;
+      }
+      // 自定义键位：只接受合法动作与可绑定按键，脏数据直接丢弃
+      if (saved.settings.keymap && typeof saved.settings.keymap === 'object') {
+        var defaults = Kart.CONFIG.input.defaults;
+        for (var ka in saved.settings.keymap) {
+          if (!Object.prototype.hasOwnProperty.call(saved.settings.keymap, ka)) continue;
+          if (!Object.prototype.hasOwnProperty.call(defaults, ka)) continue;
+          if (Kart.InputController.isBindableCode(saved.settings.keymap[ka])) {
+            data.settings.keymap[ka] = saved.settings.keymap[ka];
+          }
+        }
       }
     }
     if (saved.stats) {

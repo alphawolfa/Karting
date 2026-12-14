@@ -10,12 +10,56 @@
  * 左右同时按下 → 相互抵消（steer = 0），避免误触时车辆抽搐。
  *
  * 键盘：←→/A D 转向，↓ 漂移，空格/W/↑ 氮气，S 倒车，E 道具，Esc/P 暂停，R 重开。
+ *       以上为默认键位，可在 设置 → 按键 中自定义（自定义后该动作只使用自定义键）。
  * 赛道面板打开时由场景接管按下事件：←→↑↓（含 A D W S）切换赛道，Enter 开赛。
  */
 (function (root) {
   'use strict';
 
   var Kart = root.Kart || (root.Kart = {});
+
+  // 可绑定的按键：字母 / 方向键 / 空格 / 数字 / 修饰键 / 常用符号。
+  // 排除 Esc、P（暂停）、R（重开）以及 Enter，避免与全局快捷键冲突。
+  var BINDABLE = /^(Key[A-Z]|Arrow(Up|Down|Left|Right)|Space|Digit[0-9]|Numpad[0-9]|Shift(Left|Right)|Control(Left|Right)|Alt(Left|Right)|Comma|Period|Slash|Semicolon|Quote|Bracket(Left|Right)|Backslash|Minus|Equal|CapsLock)$/;
+
+  var KEY_NAMES = {
+    Space: '空格',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    ShiftLeft: '左Shift',
+    ShiftRight: '右Shift',
+    ControlLeft: '左Ctrl',
+    ControlRight: '右Ctrl',
+    AltLeft: '左Alt',
+    AltRight: '右Alt',
+    CapsLock: 'Caps',
+    Comma: ',',
+    Period: '.',
+    Slash: '/',
+    Semicolon: ';',
+    Quote: "'",
+    BracketLeft: '[',
+    BracketRight: ']',
+    Backslash: '\\',
+    Minus: '-',
+    Equal: '='
+  };
+
+  function keyName(code) {
+    if (!code) return '--';
+    if (KEY_NAMES[code]) return KEY_NAMES[code];
+    if (code.indexOf('Key') === 0) return code.slice(3);
+    if (code.indexOf('Digit') === 0) return code.slice(5);
+    if (code.indexOf('Numpad') === 0) return '小键盘' + code.slice(6);
+    return code;
+  }
+
+  function isBindableCode(code) {
+    return !!code && BINDABLE.test(code) &&
+      code !== 'KeyP' && code !== 'KeyR';
+  }
 
   function InputController(adapter, config, settings) {
     this.adapter = adapter;
@@ -129,6 +173,23 @@
     this.itemButtonEnabled = !!enabled;
   };
 
+  /**
+   * 某动作当前是否有按键按下：
+   * 有自定义键时只看自定义键，否则看该动作的默认键集合
+   */
+  InputController.prototype._actionPressed = function (action) {
+    var keymap = (this.settings && this.settings.keymap) || {};
+    var custom = keymap[action];
+    if (custom) return !!this._keys[custom];
+    var defaults = (this.config && this.config.input &&
+      this.config.input.defaults) || {};
+    var list = defaults[action] || [];
+    for (var i = 0; i < list.length; i++) {
+      if (this._keys[list[i]]) return true;
+    }
+    return false;
+  };
+
   InputController.prototype._recompute = function () {
     var touchLeft = false;
     var touchRight = false;
@@ -147,12 +208,12 @@
       else touchReverse = true;
     }
 
-    var keyLeft = !!(this._keys.ArrowLeft || this._keys.KeyA);
-    var keyRight = !!(this._keys.ArrowRight || this._keys.KeyD);
-    var keyDrift = !!this._keys.ArrowDown;
-    var keyNitro = !!(this._keys.Space || this._keys.ArrowUp || this._keys.KeyW);
-    var keyReverse = !!this._keys.KeyS;
-    var keyItem = !!this._keys.KeyE;
+    var keyLeft = this._actionPressed('left');
+    var keyRight = this._actionPressed('right');
+    var keyDrift = this._actionPressed('drift');
+    var keyNitro = this._actionPressed('nitro');
+    var keyReverse = this._actionPressed('reverse');
+    var keyItem = this._actionPressed('item');
 
     this.left = touchLeft || keyLeft;
     this.right = touchRight || keyRight;
@@ -224,6 +285,9 @@
     this._keys = {};
     this._recompute();
   };
+
+  InputController.keyName = keyName;
+  InputController.isBindableCode = isBindableCode;
 
   Kart.InputController = InputController;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
